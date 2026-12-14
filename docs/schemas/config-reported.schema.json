@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pawfleet.dev/schemas/config-reported.schema.json",
+  "title": "fleet/{robotId}/config/reported（QoS 1，retained，機器人 → 雲）",
+  "description": "機器人實際套用的參數。desired.version == reported.version 代表已同步。",
+  "type": "object",
+  "required": ["v", "robotId", "version", "ts", "config"],
+  "properties": {
+    "v": { "const": 1 },
+    "robotId": { "$ref": "common.schema.json#/$defs/robotId" },
+    "version": { "type": "integer", "minimum": 0, "description": "0 = 出廠預設，尚未收過 desired" },
+    "ts": { "$ref": "common.schema.json#/$defs/timestampMs" },
+    "config": { "$ref": "common.schema.json#/$defs/robotConfig" },
+    "rejected": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "被機器人拒絕（超出硬體範圍）而沒有套用的欄位名稱"
+    }
+  },
+  "additionalProperties": false
+}

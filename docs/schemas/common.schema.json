@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pawfleet.dev/schemas/common.schema.json",
+  "title": "共用型別",
+  "$defs": {
+    "robotId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$", "description": "同時也是 MQTT clientId" },
+    "timestampMs": { "type": "integer", "minimum": 0, "description": "Unix epoch 毫秒（UTC）" },
+    "uuid": { "type": "string", "format": "uuid" },
+    "robotState": {
+      "type": "string",
+      "enum": ["idle", "patrolling", "returning", "charging", "paused", "estopped", "fault"]
+    },
+    "point": {
+      "type": "object",
+      "description": "廠區平面圖座標（公尺），原點在左上角",
+      "required": ["x", "y"],
+      "properties": { "x": { "type": "number" }, "y": { "type": "number" } },
+      "additionalProperties": false
+    },
+    "robotConfig": {
+      "type": "object",
+      "properties": {
+        "patrolSpeed": { "type": "number", "minimum": 0.1, "maximum": 3.0, "description": "巡檢速度 m/s" },
+        "returnBatteryThreshold": { "type": "number", "minimum": 5, "maximum": 80, "description": "電量低於此值自動返航（%）" },
+        "telemetryIntervalMs": { "type": "integer", "minimum": 200, "maximum": 60000 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

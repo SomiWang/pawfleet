@@ -1,0 +1,25 @@
+{
+  "name": "@pawfleet/simulator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "機器狗車隊模擬器：每台機器狗一條 MQTT 連線，可注入掉封包、延遲、斷線",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "fleetctl": "tsx src/fleetctl.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@pawfleet/protocol": "*",
+    "mqtt": "^5.17.0",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

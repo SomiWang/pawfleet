@@ -1,0 +1,13 @@
+{
+  "name": "@pawfleet/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "description": "機器人 ↔ 雲端 MQTT 訊息型別與 topic 工具（對應 docs/schemas）",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  }
+}

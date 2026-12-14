@@ -1,0 +1,15 @@
+# 後端服務：可讀寫整個車隊
+user backend
+topic readwrite fleet/#
+topic read $SYS/#
+
+# 機器人：共用一組開發帳號，但用 clientId(%c) 綁定 topic，
+# 一台機器人只能發布自己的遙測/事件/狀態/ack，只能訂閱自己的指令與 desired 參數。
+# 對應 AWS IoT Core policy 的 ${iot:ClientId} 變數；正式環境改用每台獨立的 X.509 憑證。
+pattern write fleet/%c/telemetry
+pattern write fleet/%c/event
+pattern write fleet/%c/status
+pattern write fleet/%c/cmd/ack
+pattern write fleet/%c/config/reported
+pattern read fleet/%c/cmd
+pattern read fleet/%c/config/desired

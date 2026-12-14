@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pawfleet.dev/schemas/event.schema.json",
+  "title": "fleet/{robotId}/event（QoS 1）",
+  "description": "QoS 1 可能重複送達，後端以 eventId 去重",
+  "type": "object",
+  "required": ["v", "robotId", "eventId", "ts", "type", "severity"],
+  "properties": {
+    "v": { "const": 1 },
+    "robotId": { "$ref": "common.schema.json#/$defs/robotId" },
+    "eventId": { "$ref": "common.schema.json#/$defs/uuid" },
+    "ts": { "$ref": "common.schema.json#/$defs/timestampMs" },
+    "type": {
+      "enum": [
+        "low_battery", "fall_detected", "recovered",
+        "mission_started", "mission_completed", "mission_aborted",
+        "charging_started", "charging_completed", "estop_engaged", "estop_released"
+      ]
+    },
+    "severity": { "enum": ["info", "warning", "critical"] },
+    "data": { "type": "object" }
+  },
+  "additionalProperties": false
+}

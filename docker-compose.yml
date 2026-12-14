@@ -1,0 +1,84 @@
+name: pawfleet
+
+services:
+  # 由 .env 產生 Mosquitto 的雜湊密碼檔，避免把密碼寫進版控
+  mosquitto-init:
+    image: eclipse-mosquitto:2
+    env_file: .env
+    entrypoint: ["/bin/sh", "/init/gen-passwd.sh"]
+    volumes:
+      - ./infra/mosquitto/gen-passwd.sh:/init/gen-passwd.sh:ro
+      - mosquitto-auth:/mosquitto/auth
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    depends_on:
+      mosquitto-init:
+        condition: service_completed_successfully
+    ports:
+      - "1883:1883"   # MQTT（機器人、後端）
+      - "9001:9001"   # MQTT over WebSocket（除錯用）
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/mosquitto/acl:/mosquitto/config/acl:ro
+      - mosquitto-auth:/mosquitto/auth:ro
+      - mosquitto-data:/mosquitto/data
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -u $$MQTT_BACKEND_USER -P $$MQTT_BACKEND_PASSWORD -t '$$SYS/broker/uptime' -C 1 -W 3"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    env_file: .env
+    restart: unless-stopped
+
+  db:
+    image: timescale/timescaledb:latest-pg16
+    env_file: .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # 模擬器：docker compose --profile sim up
+  simulator:
+    profiles: ["sim"]
+    build:
+      context: .
+      dockerfile: simulator/Dockerfile
+    ports:
+      - "127.0.0.1:8090:8090"   # 模擬器控制 API（故障注入）
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_USERNAME: ${MQTT_ROBOT_USER}
+      MQTT_PASSWORD: ${MQTT_ROBOT_PASSWORD}
+      ROBOT_COUNT: ${ROBOT_COUNT:-10}
+      DROP_RATE: ${DROP_RATE:-0}
+      LATENCY_MS: ${LATENCY_MS:-0}
+      DISCONNECT_RATE: ${DISCONNECT_RATE:-0}
+    restart: unless-stopped
+
+volumes:
+  mosquitto-auth:
+  mosquitto-data:
+  db-data:

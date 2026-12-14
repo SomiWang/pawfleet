@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pawfleet.dev/schemas/config-desired.schema.json",
+  "title": "fleet/{robotId}/config/desired（QoS 1，retained，雲 → 機器人）",
+  "description": "retained：機器人重連時一訂閱就會拿到最新 desired，不需雲端主動補送",
+  "type": "object",
+  "required": ["v", "version", "ts", "config"],
+  "properties": {
+    "v": { "const": 1 },
+    "version": { "type": "integer", "minimum": 1, "description": "單調遞增；機器人忽略比已套用版本舊的 desired" },
+    "ts": { "$ref": "common.schema.json#/$defs/timestampMs" },
+    "config": { "$ref": "common.schema.json#/$defs/robotConfig" }
+  },
+  "additionalProperties": false
+}
