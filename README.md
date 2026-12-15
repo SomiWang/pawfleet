@@ -6,6 +6,8 @@ many concurrent connections, reliable command delivery, reconnects after disconn
 > Status: **step 3 done**. On top of the live map, the web UI can send commands to one robot or the whole fleet (pause, return to dock, e-stop…),
 > shows a timeline of each command from sent to delivered to result, and can change config remotely and confirm the robot applied it. At 40% packet loss every command still gets the correct result and nothing runs twice.
 
+> Live demo on AWS (Tokyo): https://54-64-253-16.sslip.io (password-protected; ask for access). Deployed with Terraform, see [docs/deploy-aws.md](docs/deploy-aws.md).
+
 ![Live fleet map and remote commands](docs/images/commands.png)
 
 <sub>One robot selected: the blue line is its recent track, and the right panel sends commands, each showing when it was sent, received by the robot, and finished. A speed of 2.5 m/s is above this model's limit, so the robot rejected it. More screenshots: [track and events](docs/images/robot-detail.png), [mobile map](docs/images/mobile.png), [mobile commands](docs/images/commands-mobile.png).</sub>

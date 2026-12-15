@@ -66,6 +66,8 @@ terraform output -raw basic_auth_password
 
 The first boot installs Docker and builds the images, which takes about 10 minutes. Then open the URL and sign in as `demo` with the password above.
 
+Switching `mqtt_broker` later: run `terraform apply`, then the redeploy command below so the instance picks up the new setting.
+
 Redeploy after pushing to `main`: run the command from `terraform output redeploy_command`.
 Open a shell on the instance: `terraform output shell_command` (needs the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)).
 
