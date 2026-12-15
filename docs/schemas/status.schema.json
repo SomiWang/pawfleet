@@ -12,7 +12,8 @@
     "reason": { "enum": ["connected", "graceful", "lwt"] },
     "ts": { "$ref": "common.schema.json#/$defs/timestampMs", "description": "The Last Will is prepared at connect time, so ts is the connect time, not the disconnect time; the disconnect time is when the backend received it" },
     "model": { "type": "string" },
-    "firmware": { "type": "string" }
+    "firmware": { "type": "string" },
+    "dock": { "$ref": "common.schema.json#/$defs/point", "description": "The robot's own charging dock" }
   },
   "additionalProperties": false
 }

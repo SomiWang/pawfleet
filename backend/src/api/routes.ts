@@ -26,7 +26,7 @@ export function registerRoutes(
 
   app.get('/api/robots', async (): Promise<RobotView[]> => {
     const { rows } = await db.query<RobotInfo>(
-      `SELECT id, name, model, firmware, group_name AS "groupName" FROM robots ORDER BY id`,
+      `SELECT id, name, model, firmware, group_name AS "groupName", dock FROM robots ORDER BY id`,
     );
     const live = new Map(hub.snapshot().map((l) => [l.id, l]));
     return rows.map((r) => ({ ...r, live: live.get(r.id) ?? null }));
@@ -36,7 +36,7 @@ export function registerRoutes(
     const { id } = req.params;
     if (!ROBOT_ID_RE.test(id)) return reply.code(400).send({ error: 'invalid robot id' });
     const { rows } = await db.query(
-      `SELECT r.id, r.name, r.model, r.firmware, r.group_name AS "groupName",
+      `SELECT r.id, r.name, r.model, r.firmware, r.group_name AS "groupName", r.dock,
               c.desired_version AS "desiredVersion", c.desired, c.reported_version AS "reportedVersion",
               c.reported, c.reported_rejected AS "reportedRejected", c.reported_at AS "reportedAt"
        FROM robots r LEFT JOIN robot_config c ON c.robot_id = r.id WHERE r.id = $1`,

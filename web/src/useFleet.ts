@@ -80,7 +80,7 @@ export function useFleet(): FleetData {
 
   const loadRobots = async () => {
     const robots = (await (await fetch('/api/robots')).json()) as RobotView[];
-    setInfo(new Map(robots.map((r) => [r.id, { id: r.id, name: r.name, model: r.model, firmware: r.firmware, groupName: r.groupName }])));
+    setInfo(new Map(robots.map((r) => [r.id, { id: r.id, name: r.name, model: r.model, firmware: r.firmware, groupName: r.groupName, dock: r.dock ?? null }])));
     robots.forEach((r) => knownIds.current.add(r.id));
   };
 
@@ -117,7 +117,7 @@ export function useFleet(): FleetData {
             }
             return next;
           });
-          // A robot we have not seen (just auto-registered) appears: reload the list to get its name
+          // A robot we have not seen (just auto-registered) appears: reload the list to get its name and dock
           if (unknown) void loadRobots();
         } else if (msg.type === 'event') {
           setEvents((prev) => [msg.event, ...prev].slice(0, MAX_EVENTS));

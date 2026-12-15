@@ -8,6 +8,8 @@ import type { Stats } from './agent.ts';
  *   POST /faults  {"dropRate":0.2}    update (partial fields are fine)
  *   GET  /stats                       connection and message stats
  *   POST /disconnect {"count":10}     drop N robots immediately
+ *   GET  /battery                     current battery time scale
+ *   POST /battery {"batteryTimeScale":10}  drain and charge batteries faster (all robots) to show auto-return
  */
 export function startControlServer(
   port: number,
@@ -16,6 +18,7 @@ export function startControlServer(
     faults: Faults;
     stats: () => Stats & { robots: number; connected: number; commands: Record<string, number> };
     disconnect: (count: number) => number;
+    battery: { get: () => number; set: (multiplier: number) => number };
     log: (msg: string) => void;
   },
 ): http.Server {
@@ -32,6 +35,15 @@ export function startControlServer(
         const next = deps.faults.update(patch);
         deps.log(`faults updated: ${JSON.stringify(next)}`);
         return send(200, next);
+      }
+      if (req.method === 'GET' && req.url === '/battery') return send(200, { batteryTimeScale: deps.battery.get() });
+      if (req.method === 'POST' && req.url === '/battery') {
+        const body = (await readJson(req)) as { batteryTimeScale?: unknown };
+        const m = Number(body.batteryTimeScale);
+        if (!Number.isFinite(m) || m < 0 || m > 100) return send(400, { error: 'batteryTimeScale must be 0-100' });
+        const next = deps.battery.set(m);
+        deps.log(`battery drain multiplier: ${next}`);
+        return send(200, { batteryTimeScale: next });
       }
       if (req.method === 'POST' && req.url === '/disconnect') {
         const body = (await readJson(req)) as { count?: number };

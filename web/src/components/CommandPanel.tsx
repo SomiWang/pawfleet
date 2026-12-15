@@ -88,6 +88,13 @@ export function CommandPanel({
         </button>
       )}
 
+      {estopped && robot.missionId && (
+        <p className="hint-inline">After release the robot stays paused with its mission kept; press Resume to continue from waypoint {(robot.waypointIndex ?? 0) + 1}.</p>
+      )}
+      {robot.state === 'paused' && robot.missionId && (
+        <p className="hint-inline">Paused on its mission at waypoint {(robot.waypointIndex ?? 0) + 1}: Resume continues from there.</p>
+      )}
+
       <div className="btn-row">
         {BUTTONS.map((t) => (
           <button key={t} className="btn" disabled={!can(t)} onClick={() => void send(t)}>

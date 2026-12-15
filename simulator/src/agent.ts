@@ -97,6 +97,7 @@ export class RobotAgent {
         ts: Date.now(),
         model: this.robot.model,
         firmware: this.robot.firmware,
+        dock: { ...this.robot.dock },
       };
       this.publish(topics.status(this.id), online, 1, true, { bypassFaults: true });
       this.robot.publishReported(Date.now());

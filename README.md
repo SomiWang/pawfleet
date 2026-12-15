@@ -3,14 +3,19 @@
 A cloud platform for monitoring, tasking and remotely controlling N robot dogs at once. The robots are all simulated; the focus is the cloud and the platform:
 many concurrent connections, reliable command delivery, reconnects after disconnects, and storing large volumes of high-rate telemetry.
 
-> Status: **step 3 done**. On top of the live map, the web UI can send commands to one robot or the whole fleet (pause, return to dock, e-stop…),
+> Status: **step 3 done, plus mission planning**. On top of the live map, the web UI can send commands to one robot or the whole fleet (pause, return to dock, recall, e-stop…),
 > shows a timeline of each command from sent to delivered to result, and can change config remotely and confirm the robot applied it. At 40% packet loss every command still gets the correct result and nothing runs twice.
+> Patrol routes are drawn on the map, saved, assigned to several robots at once and followed waypoint by waypoint; the charging area shows which docks are in use and each robot's battery while it charges.
 
 > Live demo on AWS (Tokyo): https://54-64-253-16.sslip.io (password-protected; ask for access). Deployed with Terraform, see [docs/deploy-aws.md](docs/deploy-aws.md).
 
 ![Live fleet map and remote commands](docs/images/commands.png)
 
 <sub>One robot selected: the blue line is its recent track, and the right panel sends commands, each showing when it was sent, received by the robot, and finished. A speed of 2.5 m/s is above this model's limit, so the robot rejected it. More screenshots: [track and events](docs/images/robot-detail.png), [mobile map](docs/images/mobile.png), [mobile commands](docs/images/commands-mobile.png).</sub>
+
+![Mission planning: a saved route assigned to three robots, with progress and charging docks](docs/images/missions.png)
+
+<sub>Missions tab: the purple route was drawn by clicking the map ([planning view](docs/images/mission-planning.png)), then started on three robots with one click; each robot's row shows which waypoint it is heading to. In the charging area, a dock lights up while its robot charges (battery under it) and turns blue while its robot is on the way back; the selected robot's dock gets a dashed outline ([example](docs/images/robot-on-mission.png)). The demo bar under the map speeds up the battery clock and injects packet loss or latency.</sub>
 
 ## Architecture
 
@@ -99,6 +104,12 @@ Open http://localhost:5173 to watch the robots patrol the floor plan. You can al
 | `GET /api/commands/:id` | One command's status |
 | `GET /api/commands/stats?minutes=10` | Counts per status, average attempts, result latency p50/p99 |
 | `POST /api/fleet/estop` | Fleet e-stop (no body = every online robot; or pass `robotIds`) |
+| `POST /api/fleet/return-to-dock` | Recall: send every online robot that can accept it (or `robotIds`) back to its own dock |
+| `GET` / `POST /api/missions` | Saved patrol routes; POST `{"name","waypoints":[{x,y}…],"loop"}` (1–100 points, all inside the site) |
+| `DELETE /api/missions/:id` | Delete a route |
+| `POST /api/missions/:id/assign` | `{"robotIds":[…]}`: one tracked `start_mission` command per robot plus a mission run each |
+| `GET /api/missions/:id/runs` | Latest run per robot: pending → running → completed / aborted, or failed if the robot refused |
+| `GET` / `POST /api/demo/simulator` | Demo only (needs `SIM_CONTROL_URL`): battery time scale, packet loss, latency, proxied to the simulator control API |
 | `GET` / `PUT /api/robots/:id/config` | Config desired / reported and sync state; PUT takes only the fields to change |
 | `GET /api/metrics` | Messages per second, end-to-end latency p50/p95/p99, batch writer state, dispatcher stats, WebSocket push stats |
 | `WS /ws` | Sends a snapshot on connect, then deltas, events, command status and config changes; send `{"type":"subscribe","robots":["dog-001"]}` to receive only some robots |
@@ -145,6 +156,7 @@ The simulator serves a control API on `localhost:8090`:
 curl -XPOST localhost:8090/faults -d '{"dropRate":0.2,"latencyMs":300}'   # 20% packet loss + up to 300 ms latency
 curl -XPOST localhost:8090/faults -d '{"disconnectRatePerMin":0.05}'      # each robot has a 5% chance per minute of a sudden disconnect
 curl -XPOST localhost:8090/disconnect -d '{"count":3}'                    # drop 3 robots now (triggers the Last Will)
+curl -XPOST localhost:8090/battery -d '{"batteryTimeScale":10}'          # batteries drain and charge 10x faster (watch auto-return)
 curl localhost:8090/stats
 docker compose restart mosquitto                                          # restart the broker and watch the fleet reconnect
 ```
@@ -159,7 +171,7 @@ afterwards, `scripts/remove-sim-robots.sh load 1000` clears their data from the 
 | `ROBOT_COUNT` | 10 | Number of robots |
 | `ROBOT_ID_PREFIX` / `ROBOT_ID_OFFSET` | `dog` / 1 | ID format `dog-001` |
 | `AUTO_PATROL` | true | Patrol the default routes in a loop after startup |
-| `BATTERY_DRAIN` | 1 | Battery drain multiplier; set to 20 to demo auto-return |
+| `BATTERY_TIME_SCALE` | 1 | Speeds up battery drain and charging alike; set to 10 to demo auto-return and recharge within a minute or two (also adjustable live from the web demo controls) |
 | `FALL_RATE_PER_HOUR` | 0.5 | Chance per robot per hour of falling (recovers automatically after 8 s) |
 | `DROP_RATE` / `LATENCY_MS` / `DISCONNECT_RATE` | 0 | Initial fault injection values (changeable later through the control API) |
 | `KEEPALIVE_SEC` | 10 | MQTT keepalive; decides how soon a silent disconnect is detected |
@@ -208,6 +220,10 @@ These are single runs on a dev machine (local Docker). Proper load testing (ramp
 - **Command dispatch backed by the database**: the API only inserts into `commands` and wakes the dispatcher; the dispatcher scans, resends and times out with `FOR UPDATE SKIP LOCKED`,
   so it can run as several instances and pick up after a restart. Robots dedup by commandId, so resending is always safe (at-least-once delivery + idempotent execution ≈ exactly-once effect).
 - **E-stop**: highest priority, 500 ms resend interval, and the robot ignores its expiry; the web UI has a fleet e-stop (two clicks to confirm, no browser dialog).
+  Releasing an e-stop never makes a robot move by itself: one that was on a job comes back **paused** with its mission and waypoint kept, and an operator presses Resume to continue from there (or sends it back to its dock).
+- **Missions**: a route is saved once and assigned to many robots; each assignment is an ordinary tracked `start_mission` command (same resend/dedup path) plus a `mission_runs` row that robot events move forward.
+  Live progress comes from telemetry (`missionId` + `waypointIndex`), so the UI needs no extra polling. A robot that is already patrolling switches to the new route and logs `mission_aborted` (`replaced`).
+- **Charging docks**: each robot reports its own dock in its online status, so the map knows which dock belongs to whom without a lookup table in the cloud.
 - **The gap in Last Will**: a crashed broker sends no Last Will, so the backend marks a robot offline on its own after 60 s without messages.
 - **Database migrations**: the backend runs `db/migrations` in order on startup, with an advisory lock so several instances never run them at once;
   TimescaleDB continuous aggregates cannot be created inside a transaction, so such files are marked `migrate:no-transaction` and run statement by statement.
@@ -220,7 +236,7 @@ These are single runs on a dev machine (local Docker). Proper load testing (ramp
 3. ✅ Commands and config: backend command state machine, resend scheduling, config reconciliation UI, fleet e-stop, reliability test
 4. 3D pose viewer (about 2–3 days): click a robot to open a 3D view (React Three Fiber) with a simplified quadruped model;
    the simulator adds body tilt (roll / pitch) and the joint angles of all four legs to telemetry, so a fall shows the body tipping over
-5. Missions, history charts, JWT login with three roles, audit log
+5. ✅ Missions (route planning on the map, multi-robot assignment, progress); next: history charts, JWT login with three roles, audit log
 6. Load testing and numbers: 1000 robots, fault injection, p50/p99
 7. Move to AWS: Terraform, IoT Core, TLS, GitHub Actions
 8. Packaging: architecture diagram, demo video

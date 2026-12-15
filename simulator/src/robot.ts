@@ -55,8 +55,8 @@ export interface RobotOptions {
   dock: Point;
   start?: Point;
   battery?: number;
-  /** Battery drain multiplier; raise it in demos to see auto-return sooner */
-  drainMultiplier?: number;
+  /** Battery time scale: multiplies drain and charge rates; raise it in demos to see auto-return and recharge sooner */
+  batteryTimeScale?: number;
   /** Chance of falling per hour (per robot) */
   fallRatePerHour?: number;
   rng?: () => number;
@@ -106,8 +106,9 @@ export class RobotModel {
   /** Recently handled commands -> last ack status sent (for dedup) */
   private readonly processed = new Lru<string, { status: AckStatus; reason?: AckReason }>(1000);
 
-  private readonly dock: Point;
-  private readonly drainMultiplier: number;
+  readonly dock: Point;
+  /** Battery time scale (drain and charge); the control API changes it live during a demo */
+  batteryTimeScale: number;
   private readonly fallRatePerSec: number;
   private readonly rng: () => number;
 
@@ -116,7 +117,7 @@ export class RobotModel {
     this.dock = { ...opts.dock };
     this.pos = { ...(opts.start ?? opts.dock) };
     this.battery = opts.battery ?? 100;
-    this.drainMultiplier = opts.drainMultiplier ?? 1;
+    this.batteryTimeScale = opts.batteryTimeScale ?? 1;
     this.fallRatePerSec = (opts.fallRatePerHour ?? 0) / 3600;
     this.rng = opts.rng ?? Math.random;
     this.model = opts.model ?? 'SimDog Q1';
@@ -157,7 +158,7 @@ export class RobotModel {
 
     this.speed = 0;
     if (this.state === 'charging') {
-      this.battery = Math.min(100, this.battery + CHARGE_PER_SEC * dt);
+      this.battery = Math.min(100, this.battery + CHARGE_PER_SEC * this.batteryTimeScale * dt);
       if (this.battery >= 100) {
         this.emit('charging_completed', 'info', now);
         this.lowBatteryReported = false;
@@ -226,7 +227,7 @@ export class RobotModel {
   }
 
   private drain(dt: number, moving: boolean): void {
-    const rate = (moving ? DRAIN_PER_SEC_MOVING : DRAIN_PER_SEC_IDLE) * this.drainMultiplier;
+    const rate = (moving ? DRAIN_PER_SEC_MOVING : DRAIN_PER_SEC_IDLE) * this.batteryTimeScale;
     this.battery = Math.max(0, this.battery - rate * dt);
   }
 
@@ -310,12 +311,27 @@ export class RobotModel {
           this.emit('estop_engaged', 'critical', now, { commandId: cmd.commandId });
         }
         return;
-      case 'release_estop':
-        this.state = 'idle';
-        this.mission = null;
-        this.resumeMissionAfterCharge = false;
-        this.emit('estop_released', 'info', now, { commandId: cmd.commandId });
+      case 'release_estop': {
+        // Releasing never makes the robot move on its own: a robot that was on a job comes back paused,
+        // keeping its mission and waypoint, and an operator presses Resume (or Return to dock / Cancel mission).
+        const before = this.stateBeforeInterrupt;
+        if (before === 'returning' || ((before === 'patrolling' || before === 'paused') && this.mission)) {
+          this.state = 'paused';
+          this.stateBeforeInterrupt = before === 'returning' ? 'returning' : 'patrolling';
+        } else if (before === 'charging') {
+          this.state = 'charging';
+        } else {
+          this.state = 'idle';
+          this.mission = null;
+          this.resumeMissionAfterCharge = false;
+        }
+        this.emit('estop_released', 'info', now, {
+          commandId: cmd.commandId,
+          state: this.state,
+          ...(this.state === 'paused' && this.mission ? { missionId: this.mission.id, waypointIndex: this.waypointIndex } : {}),
+        });
         return;
+      }
       case 'pause':
         this.stateBeforeInterrupt = this.state;
         this.state = 'paused';
@@ -350,7 +366,8 @@ export class RobotModel {
         if (this.state === 'charging' && this.battery <= this.config.returnBatteryThreshold) {
           return 'invalid_state';
         }
-        if (this.mission && this.state === 'paused') {
+        // A new mission replaces the current one (patrolling or paused); say so in the event log
+        if (this.mission && this.mission.id !== p.missionId && (this.state === 'paused' || this.state === 'patrolling')) {
           this.emit('mission_aborted', 'info', now, { missionId: this.mission.id, reason: 'replaced' });
         }
         this.mission = { id: p.missionId, waypoints: wps.map((w) => ({ x: w.x, y: w.y })), loop: p.loop === true };

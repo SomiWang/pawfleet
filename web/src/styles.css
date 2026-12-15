@@ -79,7 +79,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .area-charging { fill: #eaf7f8; stroke: #bfe3e6; stroke-dasharray: 1 0.6; }
 .area-label { font-size: 2.2px; fill: #8a94a3; font-weight: 600; }
 .route { fill: none; stroke: #c3cad5; stroke-width: 0.35; stroke-dasharray: 1.2 0.8; }
-.dock { fill: #bfe3e6; }
+
 .trail { fill: none; stroke: var(--accent); stroke-width: 0.35; stroke-opacity: 0.55; stroke-linejoin: round; }
 .robot { cursor: pointer; transition: transform 0.5s linear; outline: none; }
 .robot-body { transition: transform 0.3s ease-out; }
@@ -146,7 +146,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ── Commands and config (step 3) ───── */
 .topbar-right { display: flex; align-items: center; gap: 10px; }
-.fleet-estop { display: flex; align-items: center; gap: 6px; }
+
 .small { font-size: 12px; }
 .btn {
   padding: 7px 12px; border: 1px solid #cfd5de; border-radius: 8px; background: var(--panel); font-weight: 500;
@@ -201,5 +201,75 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 @media (max-width: 900px) {
   .topbar { flex-wrap: wrap; }
-  .fleet-estop .muted { display: none; }
+  .fleet-action .muted { display: none; }
 }
+
+/* ── Charging docks and missions ────── */
+.dock-pad { fill: #bfe3e6; }
+.dock.assigned .dock-pad { fill: #9fd3d8; }
+.dock.awaiting .dock-pad { fill: #8fb5f5; }
+.dock.charging .dock-pad { fill: #0e9aa7; }
+.dock-glow { fill: #0e9aa7; fill-opacity: 0.22; stroke: #0e9aa7; stroke-width: 0.2; animation: dock-pulse 2s ease-in-out infinite; }
+@keyframes dock-pulse { 50% { fill-opacity: 0.08; } }
+.dock-mine { fill: none; stroke: var(--accent); stroke-width: 0.35; stroke-dasharray: 0.8 0.4; }
+.dock-label {
+  font-size: 1.5px; text-anchor: middle; fill: #0b6f78; font-weight: 700; font-variant-numeric: tabular-nums;
+  paint-order: stroke; stroke: #eaf7f8; stroke-width: 0.4px;
+}
+.dock-summary { text-anchor: end; fill: #0b6f78; }
+.dock-path { stroke: var(--accent); stroke-width: 0.3; stroke-dasharray: 0.8 0.6; opacity: 0.7; }
+
+.route-path polyline { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.route-path .wp { stroke: #fff; stroke-width: 0.2; }
+.mission-active polyline { stroke: #1f9d55; stroke-width: 0.45; stroke-opacity: 0.7; }
+.mission-active .wp { fill: #1f9d55; }
+.mission-active .wp.current { fill: #fff; stroke: #1f9d55; stroke-width: 0.3; }
+.wp-target { fill: none; stroke: #1f9d55; stroke-width: 0.25; animation: dock-pulse 1.2s ease-in-out infinite; }
+.mission-preview polyline { stroke: #7c4dff; stroke-width: 0.5; stroke-opacity: 0.8; }
+.mission-preview .wp { fill: #7c4dff; }
+.mission-draft polyline { stroke: #7c4dff; stroke-width: 0.5; stroke-dasharray: 1 0.5; }
+.mission-draft .wp { fill: #7c4dff; }
+.wp-num { font-size: 1.5px; fill: #fff; text-anchor: middle; font-weight: 700; pointer-events: none; }
+.fleet-map.planning { cursor: crosshair; }
+.fleet-map.planning .robot { pointer-events: none; opacity: 0.45; }
+
+.fleet-action { display: flex; align-items: center; gap: 6px; }
+.btn-recall { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+.btn-recall-outline { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.mission-panel { padding: 10px 12px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.mission-panel h3 { font-size: 13px; margin: 6px 0 0; color: var(--muted); font-weight: 600; }
+.mission-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.mission-card.open { border-color: #7c4dff; box-shadow: 0 0 0 1px #7c4dff22; }
+.mission-card-head { display: flex; align-items: baseline; gap: 8px; width: 100%; background: none; border: none; padding: 0; text-align: left; font: inherit; }
+.mission-card-head strong { font-size: 14px; }
+.mission-card-head .muted { font-size: 12px; margin-left: auto; white-space: nowrap; }
+.progress-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.progress-row { display: grid; grid-template-columns: 1fr 70px 64px; gap: 8px; align-items: center; font-size: 12px; }
+.progress-track { height: 6px; background: #e8ebf0; border-radius: 3px; overflow: hidden; }
+.progress-fill { display: block; height: 100%; background: #1f9d55; transition: width 0.4s; }
+.progress-row .muted { text-align: right; font-variant-numeric: tabular-nums; }
+.pick-list { list-style: none; margin: 6px 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.pick-list li label { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 5px 8px; font-size: 13px; }
+.pick-list li label:hover { background: var(--bg); }
+.pick-list li.disabled { opacity: 0.5; }
+.pick-tools { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.mission-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.mission-actions .btn-primary { margin-top: 0; }
+.planner { border: 1px dashed #7c4dff; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: #faf8ff; }
+.planner input[type='text'] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.planner .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.runs { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; }
+.runs li { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); align-items: center; }
+.runs li time { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip.run-running { background: #e6f6ec; color: #1f7a45; }
+.chip.run-completed { background: #e9f0fe; color: #2559c9; }
+.chip.run-failed, .chip.run-aborted { background: #fdecec; color: #b83232; }
+
+.demo-controls { align-self: stretch; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.demo-controls strong { color: var(--text); font-weight: 600; }
+.demo-controls .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.demo-controls .seg button { border: none; background: #fff; padding: 3px 8px; font: inherit; color: var(--text); }
+.demo-controls .seg button + button { border-left: 1px solid var(--line); }
+.demo-controls .seg button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+.map-footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

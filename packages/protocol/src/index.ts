@@ -50,6 +50,8 @@ export interface StatusMessage {
   ts?: number;
   model?: string;
   firmware?: string;
+  /** The robot's own charging dock, so the map can show which dock belongs to whom */
+  dock?: Point;
 }
 
 export type EventType =
@@ -158,7 +160,7 @@ export const COMMAND_ALLOWED_STATES: Record<CommandType, ReadonlySet<RobotState>
   estop: 'any',
   release_estop: new Set(['estopped']),
   set_speed: new Set(['idle', 'patrolling', 'returning', 'charging', 'paused']),
-  start_mission: new Set(['idle', 'paused', 'charging']),
+  start_mission: new Set(['idle', 'patrolling', 'paused', 'charging']),
   cancel_mission: new Set(['patrolling', 'paused']),
 };
 

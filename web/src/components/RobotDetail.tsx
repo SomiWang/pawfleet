@@ -16,6 +16,7 @@ export function RobotDetail({
   config,
   upsertCommands,
   upsertConfig,
+  mission,
 }: {
   robot: RobotLive;
   info: RobotInfo | undefined;
@@ -26,6 +27,8 @@ export function RobotDetail({
   config: ConfigView | undefined;
   upsertCommands: (list: CommandView[]) => void;
   upsertConfig: (c: ConfigView) => void;
+  /** The robot's current mission resolved to a name and route, when known */
+  mission: { name: string; waypoints: unknown[]; loop: boolean } | null;
 }) {
   const s = displayState(robot, serverNow);
   const ago = Math.max(0, Math.round((serverNow - robot.lastSeen) / 1000));
@@ -59,8 +62,12 @@ export function RobotDetail({
         <dd>{robot.pos ? `(${robot.pos.x.toFixed(1)}, ${robot.pos.y.toFixed(1)}) m, heading ${Math.round(robot.heading)}°` : '—'}</dd>
         <dt>Mission</dt>
         <dd>
-          {robot.missionId ? `${robot.missionId} (waypoint ${(robot.waypointIndex ?? 0) + 1})` : 'None'}
+          {robot.missionId
+            ? `${mission?.name ?? robot.missionId} · waypoint ${(robot.waypointIndex ?? 0) + 1}${mission ? `/${mission.waypoints.length}` : ''}${mission?.loop ? ' (loop)' : ''}`
+            : 'None'}
         </dd>
+        <dt>Dock</dt>
+        <dd>{info?.dock ? `(${info.dock.x}, ${info.dock.y}) m, outlined on the map` : '—'}</dd>
         <dt>Last update</dt>
         <dd>{ago <= 1 ? 'just now' : `${ago} s ago`}</dd>
       </dl>

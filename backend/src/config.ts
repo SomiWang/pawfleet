@@ -46,6 +46,9 @@ export const config = {
 
   redisUrl: env.REDIS_URL ?? 'redis://localhost:6379',
 
+  /** Simulator control API for the web demo controls (battery speed, packet loss); unset = disabled */
+  simControlUrl: env.SIM_CONTROL_URL || undefined,
+
   ingest: {
     /** Batch writes: flush after this interval or this many rows */
     flushIntervalMs: num('INGEST_FLUSH_MS', 500),

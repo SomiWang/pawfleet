@@ -70,12 +70,37 @@ describe('commands', () => {
     expect(t.events.map((e) => e.type)).toContain('estop_engaged');
   });
 
-  it('rejects other commands while e-stopped (reason=estopped); release_estop returns to idle', () => {
+  it('rejects other commands while e-stopped (reason=estopped); release_estop with no job returns to idle', () => {
     t.robot.handleCommand(cmd('estop', now), now);
     t.robot.handleCommand(cmd('start_mission', now, { params: mission }), now);
     expect(t.acks.at(-1)).toMatchObject({ status: 'rejected', reason: 'estopped' });
     t.robot.handleCommand(cmd('release_estop', now), now);
     expect(t.robot.state).toBe('idle');
+  });
+
+  it('release_estop during a mission comes back paused with the mission kept; resume continues from the same waypoint', () => {
+    t.robot.handleCommand(cmd('start_mission', now, { params: mission }), now);
+    t.robot.tick(20_000, now + 20_000); // reach the first waypoint
+    expect(t.robot.waypointIndex).toBe(1);
+    t.robot.handleCommand(cmd('estop', now + 20_000), now + 20_000);
+    t.robot.handleCommand(cmd('release_estop', now + 21_000), now + 21_000);
+    expect(t.robot.state).toBe('paused');
+    expect(t.robot.mission?.id).toBe('m-1');
+    expect(t.robot.waypointIndex).toBe(1);
+    t.robot.tick(1000, now + 22_000);
+    expect(t.robot.speed).toBe(0); // does not move until someone resumes
+    t.robot.handleCommand(cmd('resume', now + 22_000), now + 22_000);
+    expect(t.robot.state).toBe('patrolling');
+    expect(t.robot.waypointIndex).toBe(1);
+  });
+
+  it('release_estop while returning to dock comes back paused and resume keeps returning', () => {
+    t.robot.handleCommand(cmd('return_to_dock', now), now);
+    t.robot.handleCommand(cmd('estop', now), now);
+    t.robot.handleCommand(cmd('release_estop', now), now);
+    expect(t.robot.state).toBe('paused');
+    t.robot.handleCommand(cmd('resume', now), now);
+    expect(t.robot.state).toBe('returning');
   });
 
   it('answers invalid_state when the state does not allow it', () => {
@@ -91,6 +116,17 @@ describe('commands', () => {
     expect(t.acks.at(-1)).toMatchObject({ status: 'rejected', reason: 'invalid_params' });
     t.robot.handleCommand(cmd('set_speed', now, { params: { speed: 2.5 } }), now);
     expect(t.acks.at(-1)).toMatchObject({ status: 'rejected', reason: 'invalid_params' });
+  });
+
+  it('a new start_mission while patrolling replaces the current mission and logs it', () => {
+    t.robot.handleCommand(cmd('start_mission', now, { params: mission }), now);
+    t.robot.tick(2000, now + 2000);
+    const next = { missionId: 'm-2', waypoints: [{ x: 30, y: 30 }], loop: true };
+    t.robot.handleCommand(cmd('start_mission', now + 2000, { params: next }), now + 2000);
+    expect(t.acks.at(-1)).toMatchObject({ status: 'completed' });
+    expect(t.robot.mission?.id).toBe('m-2');
+    expect(t.robot.waypointIndex).toBe(0);
+    expect(t.events.find((e) => e.type === 'mission_aborted')?.data).toEqual({ missionId: 'm-1', reason: 'replaced' });
   });
 
   it('resume after pause goes back to the original patrol', () => {
@@ -116,7 +152,7 @@ describe('movement and battery', () => {
   });
 
   it('returns to dock below the battery threshold, charges, then resumes the mission', () => {
-    const t = setup({ battery: 21, drainMultiplier: 20 });
+    const t = setup({ battery: 21, batteryTimeScale: 20 });
     t.robot.handleCommand(
       cmd('start_mission', now, { params: { ...mission, loop: true } }),
       now,
@@ -130,10 +166,12 @@ describe('movement and battery', () => {
     expect(t.events.map((e) => e.type)).toContain('low_battery');
     step(120_000); // back to the dock + charging
     expect(t.events.map((e) => e.type)).toContain('charging_started');
-    step(200_000);
+    // The time scale speeds up charging too: 0.5 %/s x 20 = 10 %/s, full in under 10 s
+    step(10_000);
     expect(t.events.map((e) => e.type)).toContain('charging_completed');
     expect(t.robot.state).toBe('patrolling');
     expect(t.robot.mission?.id).toBe('m-1');
+    expect(t.events.find((e) => e.type === 'mission_started' && e.data?.['resumed'] === true)).toBeTruthy();
   });
 
   it('a fall enters fault and recovers automatically after a while', () => {

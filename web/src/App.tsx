@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
-import { FleetMap } from './components/FleetMap.tsx';
+import { FleetMap, missionRoute } from './components/FleetMap.tsx';
 import { StatsBar } from './components/StatsBar.tsx';
 import { RobotList } from './components/RobotList.tsx';
 import { RobotDetail } from './components/RobotDetail.tsx';
 import { EventFeed } from './components/EventFeed.tsx';
-import { FleetEstop } from './components/FleetEstop.tsx';
+import { FleetActions } from './components/FleetActions.tsx';
+import { MissionPanel, type Draft } from './components/MissionPanel.tsx';
+import { DemoControls } from './components/DemoControls.tsx';
+import { useMissions } from './useMissions.ts';
 import { useFleet, useNow } from './useFleet.ts';
 import { displayState, type DisplayState } from './stateStyle.ts';
 
@@ -16,7 +19,12 @@ export function App() {
   const [filter, setFilter] = useState<DisplayState | null>(null);
   const [query, setQuery] = useState('');
   const [showRoutes, setShowRoutes] = useState(true);
-  const [tab, setTab] = useState<'robots' | 'events'>('robots');
+  const [tab, setTab] = useState<'robots' | 'missions' | 'events'>('robots');
+  const { missions, reload: reloadMissions } = useMissions();
+  const [openMission, setOpenMission] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const planning = tab === 'missions' && draft !== null && !selected;
+  const previewMission = tab === 'missions' && !selected ? missions.find((m) => m.id === openMission) ?? null : null;
 
   const robots = useMemo(() => [...fleet.live.values()], [fleet.live]);
   const visible = useMemo(() => {
@@ -42,7 +50,7 @@ export function App() {
           PawFleet <span className="muted">· {fleet.site?.site.name ?? 'Loading'}</span>
         </h1>
         <div className="topbar-right">
-          <FleetEstop upsertCommands={fleet.upsertCommands} />
+          <FleetActions upsertCommands={fleet.upsertCommands} />
           <span className={`conn conn-${fleet.conn}`} role="status">
             {fleet.conn === 'open' ? 'Live' : fleet.conn === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
           </span>
@@ -57,18 +65,30 @@ export function App() {
             <FleetMap
               site={fleet.site}
               robots={visible}
+              live={fleet.live}
               info={fleet.info}
+              missions={missions}
               selected={selected}
               onSelect={setSelected}
               serverNow={serverNow}
               showRoutes={showRoutes}
+              preview={previewMission}
+              planning={
+                planning
+                  ? { ...draft, onAdd: (p) => setDraft((d) => (d && d.waypoints.length < 100 ? { ...d, waypoints: [...d.waypoints, p] } : d)) }
+                  : null
+              }
             />
           ) : (
             <div className="map-placeholder">Loading floor plan…</div>
           )}
-          <label className="map-toggle">
-            <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show patrol routes
-          </label>
+          <div className="map-footer">
+            <label className="map-toggle">
+              <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show patrol routes
+            </label>
+            {planning && <span className="muted small">Planning: click the map to add waypoints</span>}
+          </div>
+          <DemoControls />
         </section>
 
         <aside className="side-panel">
@@ -83,12 +103,16 @@ export function App() {
               config={fleet.configs.get(selectedRobot.id)}
               upsertCommands={fleet.upsertCommands}
               upsertConfig={fleet.upsertConfig}
+              mission={fleet.site ? missionRoute(selectedRobot.missionId, missions, fleet.site) : null}
             />
           ) : (
             <>
               <div className="tabs" role="tablist">
                 <button role="tab" aria-selected={tab === 'robots'} onClick={() => setTab('robots')}>
                   Robots <span className="badge">{visible.length}</span>
+                </button>
+                <button role="tab" aria-selected={tab === 'missions'} onClick={() => setTab('missions')}>
+                  Missions <span className="badge">{missions.length}</span>
                 </button>
                 <button role="tab" aria-selected={tab === 'events'} onClick={() => setTab('events')}>
                   Events
@@ -105,6 +129,20 @@ export function App() {
                   />
                   <RobotList robots={visible} info={fleet.info} serverNow={serverNow} selected={selected} onSelect={setSelected} />
                 </>
+              ) : tab === 'missions' ? (
+                <MissionPanel
+                  missions={missions}
+                  reload={reloadMissions}
+                  live={fleet.live}
+                  info={fleet.info}
+                  serverNow={serverNow}
+                  upsertCommands={fleet.upsertCommands}
+                  openId={openMission}
+                  setOpenId={setOpenMission}
+                  draft={draft}
+                  setDraft={setDraft}
+                  onSelectRobot={setSelected}
+                />
               ) : (
                 <EventFeed events={fleet.events} info={fleet.info} onSelect={setSelected} />
               )}

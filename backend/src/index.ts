@@ -10,6 +10,9 @@ import { IngestService } from './ingest/ingestService.ts';
 import { WsHub } from './ws/hub.ts';
 import { registerRoutes } from './api/routes.ts';
 import { registerCommandRoutes } from './api/commandRoutes.ts';
+import { registerMissionRoutes } from './api/missionRoutes.ts';
+import { registerDemoRoutes } from './api/demoRoutes.ts';
+import { createIssuer } from './commands/issue.ts';
 import { CommandDispatcher } from './commands/dispatcher.ts';
 import { migrate } from './db/migrate.ts';
 
@@ -70,6 +73,8 @@ if (runApi) {
   await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/ws', { websocket: true }, (socket) => hub!.addClient(socket));
   registerCommandRoutes(app, { db, redis, hub });
+  registerMissionRoutes(app, { db, issue: createIssuer(db, redis) });
+  registerDemoRoutes(app, config.simControlUrl);
   registerRoutes(app, {
     db,
     hub,

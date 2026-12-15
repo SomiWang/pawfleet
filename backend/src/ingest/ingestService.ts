@@ -10,6 +10,7 @@ import { publishConfig, type CommandDispatcher } from '../commands/dispatcher.ts
 import { REDIS_KEYS } from '../lib/redisKeys.ts';
 import { applyStatus, applyTelemetry, emptyLive } from './liveState.ts';
 import { TelemetryWriter, type TelemetryRow } from './telemetryWriter.ts';
+import { applyMissionEvent } from '../missions/missionEvents.ts';
 
 const SNAPSHOT_SUB_ID = 1;
 /** The frontend shows "Stale" after 15 s of silence; the backend marks a robot offline after 60 s */
@@ -151,9 +152,9 @@ export class IngestService {
         this.dirty.add(t.robotId);
         await this.db.query(
           `UPDATE robots SET online = $2, last_seen_at = to_timestamp($3 / 1000.0),
-             model = COALESCE($4, model), firmware = COALESCE($5, firmware)
+             model = COALESCE($4, model), firmware = COALESCE($5, firmware), dock = COALESCE($6, dock)
            WHERE id = $1`,
-          [t.robotId, msg.online, now, msg.model ?? null, msg.firmware ?? null],
+          [t.robotId, msg.online, now, msg.model ?? null, msg.firmware ?? null, msg.dock ? JSON.stringify(msg.dock) : null],
         );
         // A retained message is a snapshot at subscribe time, not a fresh connect/disconnect, so it is not written to history
         if (!retained) {
@@ -180,6 +181,7 @@ export class IngestService {
           return;
         }
         this.counters.events++;
+        if (msg.type.startsWith('mission_')) await applyMissionEvent(this.db, t.robotId, msg.type, msg.data, msg.ts);
         await this.redis.publish(REDIS_KEYS.eventsChannel, JSON.stringify(msg));
         return;
       }

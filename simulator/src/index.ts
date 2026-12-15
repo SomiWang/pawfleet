@@ -52,6 +52,7 @@ const faults = new Faults({
   disconnectRatePerMin: num('DISCONNECT_RATE', 0),
 });
 const stats = newStats();
+let batteryTimeScale = num('BATTERY_TIME_SCALE', 1);
 
 const agents: RobotAgent[] = [];
 for (let i = 0; i < ROBOT_COUNT; i++) {
@@ -65,7 +66,7 @@ for (let i = 0; i < ROBOT_COUNT; i++) {
       // Stagger start points and battery levels so robots do not bunch up on screen or run flat at the same time
       start: route.waypoints[i % route.waypoints.length],
       battery: 40 + ((i * 37) % 60),
-      drainMultiplier: num('BATTERY_DRAIN', 1),
+      batteryTimeScale,
       fallRatePerHour: num('FALL_RATE_PER_HOUR', 0.5),
       telemetryIntervalMs: TELEMETRY_INTERVAL_MS,
     },
@@ -135,6 +136,14 @@ const control = startControlServer(CONTROL_PORT, CONTROL_HOST, {
     picked.forEach((a) => a.forceDisconnect());
     log(`forced disconnect: ${picked.map((a) => a.id).join(', ')}`);
     return picked.length;
+  },
+  battery: {
+    get: () => batteryTimeScale,
+    set: (m) => {
+      batteryTimeScale = m;
+      for (const a of agents) a.robot.batteryTimeScale = m;
+      return m;
+    },
   },
   log,
 });

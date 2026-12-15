@@ -90,9 +90,9 @@ cmd received
 | `resume` | — | paused |
 | `return_to_dock` | — | any except estopped, fault |
 | `estop` | — | any state |
-| `release_estop` | — | estopped (returns to idle) |
+| `release_estop` | — | estopped. Never moves the robot by itself: if it was patrolling or returning it comes back **paused** with its mission and waypoint kept (send `resume` to continue, or `return_to_dock` / `cancel_mission`); if it was charging it keeps charging; otherwise idle |
 | `set_speed` | `{ "speed": 0.1–3.0 }` | any except estopped, fault |
-| `start_mission` | `{ "missionId", "waypoints": [{x,y}...], "loop"?: bool }` | idle, paused, charging (battery must be above the return threshold) |
+| `start_mission` | `{ "missionId", "waypoints": [{x,y}...], "loop"?: bool }` | idle, patrolling, paused, charging (battery must be above the return threshold). A running mission is replaced (event `mission_aborted`, reason `replaced`) |
 | `cancel_mission` | — | patrolling, paused (returns to idle) |
 
 ## Config (desired / reported)

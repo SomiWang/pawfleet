@@ -1,18 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import type pg from 'pg';
 import {
   COMMAND_TYPES,
   DEFAULT_COMMAND_TTL_MS,
   ROBOT_ID_RE,
+  commandAllowed,
   type Command,
-  type CommandType,
   type ConfigDesired,
   type RobotConfig,
 } from '@pawfleet/protocol';
-import type { CommandView, ConfigView, IssueCommandRequest } from '@pawfleet/protocol/api';
+import type { ConfigView, IssueCommandRequest } from '@pawfleet/protocol/api';
 import { COMMAND_COLUMNS, getConfig, toCommandView } from '../commands/commandStore.ts';
+import { createIssuer } from '../commands/issue.ts';
 import { publishConfig } from '../commands/dispatcher.ts';
 import { REDIS_KEYS } from '../lib/redisKeys.ts';
 import { ajvErrors, isCommand, isConfigDesired } from '../lib/validate.ts';
@@ -27,48 +28,7 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
   const robotExists = async (id: string) =>
     (await db.query('SELECT 1 FROM robots WHERE id = $1', [id])).rowCount === 1;
 
-  /** Insert the command (in the same transaction as the audit log), then wake the dispatcher */
-  async function issue(
-    robotIds: string[],
-    type: CommandType,
-    params: Record<string, unknown>,
-    ttlMs: number,
-    ip: string,
-  ): Promise<CommandView[]> {
-    const priority = type === 'estop' ? 'emergency' : 'normal';
-    const ids = robotIds.map(() => randomUUID());
-    const client = await db.connect();
-    let views: CommandView[];
-    try {
-      await client.query('BEGIN');
-      const { rows } = await client.query(
-        `INSERT INTO commands (id, robot_id, type, params, priority, expires_at)
-         SELECT u.id, u.robot_id, $3, $4, $5, now() + make_interval(secs => $6 / 1000.0)
-         FROM unnest($1::uuid[], $2::text[]) AS u(id, robot_id)
-         RETURNING ${COMMAND_COLUMNS}`,
-        [ids, robotIds, type, params, priority, ttlMs],
-      );
-      // User accounts arrive in step 5 (JWT login); user_id is null for now
-      await client.query(
-        `INSERT INTO audit_log (action, target_type, target_id, detail, ip)
-         SELECT 'command.issue', 'robot', u.robot_id, jsonb_build_object('commandId', u.id, 'type', $3::text, 'params', $4::jsonb), $5::inet
-         FROM unnest($1::uuid[], $2::text[]) AS u(id, robot_id)`,
-        [ids, robotIds, type, params, ip],
-      );
-      await client.query('COMMIT');
-      views = rows.map(toCommandView);
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw err;
-    } finally {
-      client.release();
-    }
-    const p = redis.pipeline();
-    for (const v of views) p.publish(REDIS_KEYS.commandsChannel, JSON.stringify(v));
-    p.publish(REDIS_KEYS.commandsKick, '1');
-    await p.exec();
-    return views;
-  }
+  const issue = createIssuer(db, redis);
 
   app.post<{ Params: { id: string }; Body: IssueCommandRequest }>('/api/robots/:id/commands', async (req, reply) => {
     const { id } = req.params;
@@ -91,21 +51,29 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
     return reply.code(202).send(view);
   });
 
-  /** Fleet-wide (or selected robots) e-stop: one independent command per robot, each tracked separately */
-  app.post<{ Body: { robotIds?: string[] } }>('/api/fleet/estop', async (req, reply) => {
-    let robotIds = req.body?.robotIds;
-    if (robotIds !== undefined) {
-      if (!Array.isArray(robotIds) || robotIds.length > 5000 || !robotIds.every((r) => ROBOT_ID_RE.test(r))) {
-        return reply.code(400).send({ error: 'invalid robotIds' });
+  /**
+   * Fleet-wide commands: one independent command per robot, each tracked separately.
+   * Without robotIds they go to every robot that is online and in a state that accepts the command.
+   */
+  const fleetCommand = (type: 'estop' | 'return_to_dock') =>
+    async (req: FastifyRequest<{ Body: { robotIds?: string[] } }>, reply: FastifyReply) => {
+      let robotIds = req.body?.robotIds;
+      if (robotIds !== undefined) {
+        if (!Array.isArray(robotIds) || robotIds.length > 5000 || !robotIds.every((r) => ROBOT_ID_RE.test(r))) {
+          return reply.code(400).send({ error: 'invalid robotIds' });
+        }
+      } else {
+        robotIds = hub.snapshot().filter((l) => l.online && commandAllowed(type, l.state)).map((l) => l.id);
       }
-    } else {
-      robotIds = hub.snapshot().filter((l) => l.online).map((l) => l.id);
-    }
-    const { rows } = await db.query<{ id: string }>('SELECT id FROM robots WHERE id = ANY($1)', [robotIds]);
-    if (rows.length === 0) return reply.code(202).send([]);
-    const views = await issue(rows.map((r) => r.id), 'estop', {}, DEFAULT_COMMAND_TTL_MS.estop, req.ip);
-    return reply.code(202).send(views);
-  });
+      const { rows } = await db.query<{ id: string }>('SELECT id FROM robots WHERE id = ANY($1)', [robotIds]);
+      if (rows.length === 0) return reply.code(202).send([]);
+      const views = await issue(rows.map((r) => r.id), type, {}, DEFAULT_COMMAND_TTL_MS[type], req.ip);
+      return reply.code(202).send(views);
+    };
+
+  app.post('/api/fleet/estop', fleetCommand('estop'));
+  /** Recall: send every robot (or the selected ones) back to its charging dock */
+  app.post('/api/fleet/return-to-dock', fleetCommand('return_to_dock'));
 
   app.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/api/robots/:id/commands', async (req, reply) => {
     const { id } = req.params;

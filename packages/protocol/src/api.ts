@@ -28,6 +28,8 @@ export interface RobotInfo {
   model: string | null;
   firmware: string | null;
   groupName: string | null;
+  /** Charging dock reported by the robot when it connects */
+  dock: Point | null;
 }
 
 export type RobotView = RobotInfo & { live: RobotLive | null };
@@ -59,6 +61,48 @@ export interface IssueCommandRequest {
   params?: Record<string, unknown>;
   /** Override the default validity (ms), 1 second to 5 minutes */
   ttlMs?: number;
+}
+
+/** A saved patrol route that can be assigned to one or more robots */
+export interface MissionView {
+  id: string;
+  name: string;
+  waypoints: Point[];
+  loop: boolean;
+  createdAt: number;
+}
+
+export interface CreateMissionRequest {
+  name: string;
+  waypoints: Point[];
+  loop?: boolean;
+}
+
+export const MISSION_MAX_WAYPOINTS = 100;
+
+export type MissionRunStatus = 'pending' | 'running' | 'completed' | 'aborted' | 'failed';
+
+export interface MissionRunView {
+  id: string;
+  missionId: string;
+  robotId: string;
+  commandId: string | null;
+  status: MissionRunStatus;
+  createdAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+}
+
+export interface AssignMissionResponse {
+  runs: MissionRunView[];
+  commands: CommandView[];
+}
+
+/** Demo-only simulator knobs, proxied by the backend to the simulator control API */
+export interface SimulatorSettings {
+  batteryTimeScale: number;
+  dropRate: number;
+  latencyMs: number;
 }
 
 /** Config sync state: desired is what the cloud wants, reported is what the robot actually applied */
