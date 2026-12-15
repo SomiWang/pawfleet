@@ -32,9 +32,14 @@ if [ "$MQTT_BROKER" = "iot-core" ]; then
   chmod 400 "$ROOT/certs"/*
 fi
 
+# Secrets above are written with umask 077; the code must stay world-readable,
+# because the images copy it as-is and the containers run as the non-root "node" user
+umask 022
 cd "$ROOT/src"
 git fetch --quiet origin
 git reset --hard --quiet "origin/$(git rev-parse --abbrev-ref HEAD)"
+# Repair files written by an earlier run of this script that still had umask 077
+chmod -R a+rX "$ROOT/src"
 
 docker compose -f deploy/aws/compose.yml -f "deploy/aws/compose.$MQTT_BROKER.yml" --env-file "$ROOT/.env" \
   up -d --build --remove-orphans
