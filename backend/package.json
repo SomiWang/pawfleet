@@ -1,0 +1,31 @@
+{
+  "name": "@pawfleet/backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PawFleet 後端：MQTT 遙測接收、REST API、WebSocket 即時推播",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@fastify/websocket": "^11.3.8",
+    "@pawfleet/protocol": "*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "fastify": "^5.12.9",
+    "ioredis": "^5.11.1",
+    "mqtt": "^5.17.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

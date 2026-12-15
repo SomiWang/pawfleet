@@ -15,7 +15,7 @@ import type {
   StartMissionParams,
   Telemetry,
 } from '@pawfleet/protocol';
-import { insideSite } from './floorplan.ts';
+import { insideSite } from '@pawfleet/protocol/site';
 import { Lru } from './lru.ts';
 
 /**

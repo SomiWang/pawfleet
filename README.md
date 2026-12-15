@@ -3,8 +3,12 @@
 一個能同時監控、派任務、遠端控制 N 台機器狗的雲端平台。機器人一律用模擬器，重點放在雲端與平台：
 高併發連線、指令下發的可靠性、斷線重連、大量高頻遙測的儲存。
 
-> 目前進度：**第 1 步「地基」完成**（基礎設施、通訊協定、資料庫 schema、機器狗模擬器）。
-> 後端（Node.js + TypeScript）與 React 前端是下一步。
+> 目前進度：**第 2 步完成**。模擬機器狗 → MQTT → 後端 → TimescaleDB／Redis → WebSocket → React 即時地圖，整條路徑已打通。
+> 下一步是遠端指令與參數設定的後端與介面。
+
+![車隊即時地圖](docs/images/robot-detail.png)
+
+<sub>選取一台機器狗：藍線是最近 5 分鐘的軌跡（低電量返航充電後回到巡檢路線），右側是即時狀態與事件。手機版見 [docs/images/mobile.png](docs/images/mobile.png)。</sub>
 
 ## 架構
 
@@ -16,15 +20,33 @@
                                                              └──────┬───────┘
                                                                     │ $share/ 分攤訂閱
                                     ┌───────────────────────────────┴──┐
-                                    │ 後端（下一步）：遙測接收、指令服務、 │
-                                    │ REST API、WebSocket 推播            │
+                                    │ 後端 ingest：驗證、批次寫入、最新狀態 │
+                                    │ 後端 api：REST、WebSocket 推播        │
                                     └──────┬──────────────────┬───────┘
                                            │                  │
                                ┌───────────▼────────┐  ┌──────▼─────┐
                                │ PostgreSQL +        │  │ Redis      │
                                │ TimescaleDB         │  │ 最新狀態    │
-                               └────────────────────┘  └────────────┘
+                               └────────────────────┘  │ + pub/sub  │
+                                                       └─────┬──────┘
+                                              每 500 ms 合併推播 │ WebSocket
+                                                       ┌─────▼──────┐
+                                                       │ React 地圖  │
+                                                       └────────────┘
 ```
+
+### 後端的兩個角色
+
+後端是同一份程式，用 `ROLE` 環境變數決定跑哪些部分（預設 `all`，開發時一個程序全包）：
+
+- **ingest**：用 shared subscription（`$share/ingest/fleet/+/telemetry`）收訊息，每則用 JSON Schema 驗證，
+  遙測每 500 ms 或滿 1000 筆用一次 `INSERT … SELECT FROM unnest(...)` 批次寫入；最新狀態每 250 ms 批次寫進 Redis 並廣播。
+  開多個 ingest 實例時 broker 自動分攤訊息。
+- **api**：REST API 與 WebSocket。每個實例從 Redis 訂閱狀態變動，自己維護一份快照，
+  每 500 ms 只把「這段時間有變動的機器狗」送給各瀏覽器（同一台變動多次只送最新一次）。
+  瀏覽器端用 CSS transition 補間，看起來是連續移動。
+
+兩個角色只透過 Redis 與資料庫溝通，可以各自水平擴充。
 
 ## 目錄
 
@@ -37,6 +59,8 @@
 | [`infra/mosquitto/`](infra/mosquitto/) | broker 設定、以 clientId 綁定 topic 的 ACL |
 | [`packages/protocol/`](packages/protocol/) | 前後端與模擬器共用的 TypeScript 型別、topic 工具 |
 | [`simulator/`](simulator/) | 機器狗模擬器與開發工具 `fleetctl` |
+| [`backend/`](backend/) | 後端：MQTT 接收（ingest）、REST API、WebSocket 推播 |
+| [`web/`](web/) | React 前端：廠區即時地圖、機器狗清單與詳細資訊、事件（響應式，手機可用） |
 
 ## 快速開始
 
@@ -46,11 +70,26 @@
 cp .env.example .env
 docker compose up -d          # Mosquitto、TimescaleDB、Redis
 npm install
-npm test                      # 模擬器單元測試（含 JSON Schema 驗證）
+npm test                      # 模擬器與後端的單元測試
 
-npm run sim                   # 啟動 10 台機器狗（另開一個終端機）
-npm run fleetctl -- watch dog-003
+npm run dev:backend           # 後端 http://localhost:3000（終端機 1）
+npm run sim                   # 啟動 10 台機器狗（終端機 2）
+npm run dev:web               # 前端 http://localhost:5173（終端機 3）
 ```
+
+打開 http://localhost:5173 就能看到機器狗在平面圖上巡檢。也可以直接看 MQTT 訊息：`npm run fleetctl -- watch dog-003`。
+
+### REST API
+
+| 路徑 | 內容 |
+|---|---|
+| `GET /api/site` | 廠區平面圖、巡檢路線、充電座 |
+| `GET /api/robots` | 全部機器狗與即時狀態 |
+| `GET /api/robots/:id` | 單台詳細資訊與參數（desired／reported） |
+| `GET /api/robots/:id/track?minutes=5` | 最近的移動軌跡（從 TimescaleDB 讀） |
+| `GET /api/events?robotId=&limit=` | 近期事件 |
+| `GET /api/metrics` | 每秒訊息數、端到端延遲 p50/p95/p99、批次寫入狀態、WebSocket 推播統計 |
+| `WS /ws` | 連上先收快照，之後收增量更新與事件；可送 `{"type":"subscribe","robots":["dog-001"]}` 只收部分 |
 
 模擬器也可以跑在容器裡：`docker compose --profile sim up -d`。
 
@@ -77,6 +116,9 @@ curl -XPOST localhost:8090/disconnect -d '{"count":3}'                    # 立�
 curl localhost:8090/stats
 docker compose restart mosquitto                                          # 重啟 broker，看全隊重連
 ```
+
+壓測用的大批機器狗（例如 `ROBOT_COUNT=1000 ROBOT_ID_PREFIX=load CONTROL_PORT=8091 npm run sim`）會被後端自動登記，
+測完用 `scripts/remove-sim-robots.sh load 1000` 清掉 broker、Redis、資料庫裡的資料。
 
 ## 模擬器設定（環境變數）
 
@@ -106,7 +148,17 @@ docker compose restart mosquitto                                          # 重�
 | 重啟 broker | 10 台在 2 秒內全部重連 |
 | 1000 台、每台每秒 1 筆遙測 | 全部連線，約 1,000 則/秒；模擬器約 130 MB 記憶體，Mosquitto 約 15 MB |
 
-正式壓測（p50/p99 延遲、吞吐量上限、瓶頸分析）在後端完成後做（開發步驟第 5 步）。
+第 2 步（後端與前端）實測：
+
+| 情境 | 結果 |
+|---|---|
+| 20 台，含跌倒與低電量 | 地圖即時移動；事件去重後寫入資料庫並立即推到瀏覽器 |
+| 20 台時的端到端延遲（機器人送出 → 後端收到） | p50 1 ms、p99 44 ms |
+| 1000 台經過完整後端 | 約 1,020 則/秒全部寫入，延遲 p50 4 ms、p99 11 ms；每批約 480 筆、一次 INSERT 7 ms；後端約 150 MB 記憶體 |
+| 1000 台時一個瀏覽器的推播量 | 每秒 2 次、每次約 500 台、約 218 KB/s（之後可做差量編碼或只推可視範圍） |
+| 讓 3 台突然斷線 | 資料庫記錄 `lwt` 離線與重新上線；重啟後端時 retained 快照不會被誤記成上下線歷史 |
+
+以上是開發機單次測量（Docker 本機），正式壓測（逐步加量找上限、瓶頸分析）在第 5 步。
 
 ## 設計重點（摘要，細節見 `docs/protocol.md`）
 
@@ -116,12 +168,17 @@ docker compose restart mosquitto                                          # 重�
 - **斷線**：Last Will（retained）標示離線；重連用指數退避加 full jitter，上限 30 秒。
 - **參數同步**：desired/reported 皆 retained、帶單調遞增 version，概念與 AWS IoT Device Shadow 相同。
 - **資料**：遙測進 TimescaleDB hypertable，7 天後壓縮、90 天後刪除；圖表讀每分鐘連續聚合，並以 seq 跨度估算收包率。
-- **資安**：MQTT 不允許匿名，ACL 以 clientId 綁定 topic；稽核紀錄 append-only。
+- **資安**：MQTT 不允許匿名，ACL 以 clientId 綁定 topic；後端再檢查 payload 的 robotId 與 topic 一致；稽核紀錄 append-only。
+- **不信任輸入**：所有進來的 MQTT 訊息用 `docs/schemas` 驗證，不合格的記數丟棄；亂序到達的舊遙測照樣寫進歷史，但不會蓋掉最新位置。
+- **背壓**：資料庫變慢時遙測暫存在記憶體（上限 5 萬筆，超過丟最舊的並記數）；瀏覽器網路慢時跳過該輪推播，下一輪送最新狀態。
+- **retained 與 shared subscription**：MQTT 5 規定 shared subscription 不送 retained 訊息，所以後端啟動時另用一般訂閱
+  （帶 subscription identifier）讀一次上線狀態快照，讀完退訂。
+- **地圖用 SVG 而不是 Leaflet**：巡檢場域是室內平面圖、座標單位是公尺，SVG 直接用同一個座標系，不需要經緯度投影。
 
 ## 開發步驟
 
 1. ✅ 地基：Docker Compose、通訊協定與 schema、資料庫、模擬器
-2. 最細完整路徑：後端接收遙測 → TimescaleDB 與 Redis → WebSocket → React 地圖
+2. ✅ 最細完整路徑：後端接收遙測 → TimescaleDB 與 Redis → WebSocket → React 地圖
 3. 指令與參數：後端指令服務狀態機、重送排程、參數對帳介面
 4. 任務、歷史圖表、JWT 登入與三種角色、稽核紀錄
 5. 壓測與數據：1000 台、故障注入、p50/p99

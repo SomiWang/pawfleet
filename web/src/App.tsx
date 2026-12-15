@@ -1,0 +1,109 @@
+import { useMemo, useState } from 'react';
+import { FleetMap } from './components/FleetMap.tsx';
+import { StatsBar } from './components/StatsBar.tsx';
+import { RobotList } from './components/RobotList.tsx';
+import { RobotDetail } from './components/RobotDetail.tsx';
+import { EventFeed } from './components/EventFeed.tsx';
+import { useFleet, useNow } from './useFleet.ts';
+import { displayState, type DisplayState } from './stateStyle.ts';
+
+export function App() {
+  const fleet = useFleet();
+  const now = useNow(1000);
+  const serverNow = now + fleet.clockOffset;
+  const [selected, setSelected] = useState<string | null>(null);
+  const [filter, setFilter] = useState<DisplayState | null>(null);
+  const [query, setQuery] = useState('');
+  const [showRoutes, setShowRoutes] = useState(true);
+  const [tab, setTab] = useState<'robots' | 'events'>('robots');
+
+  const robots = useMemo(() => [...fleet.live.values()], [fleet.live]);
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return robots.filter((r) => {
+      if (filter && displayState(r, serverNow) !== filter) return false;
+      if (!q) return true;
+      const name = fleet.info.get(r.id)?.name ?? '';
+      return r.id.includes(q) || name.toLowerCase().includes(q);
+    });
+  }, [robots, filter, query, serverNow, fleet.info]);
+
+  const selectedRobot = selected ? fleet.live.get(selected) : undefined;
+  const selectedEvents = useMemo(
+    () => fleet.events.filter((e) => e.robotId === selected).slice(0, 20),
+    [fleet.events, selected],
+  );
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>
+          PawFleet <span className="muted">· {fleet.site?.site.name ?? '載入中'}</span>
+        </h1>
+        <span className={`conn conn-${fleet.conn}`} role="status">
+          {fleet.conn === 'open' ? '即時連線中' : fleet.conn === 'connecting' ? '連線中…' : '重新連線中…'}
+        </span>
+      </header>
+
+      <StatsBar robots={robots} serverNow={serverNow} filter={filter} onFilter={setFilter} />
+
+      <main className="layout">
+        <section className="map-panel">
+          {fleet.site ? (
+            <FleetMap
+              site={fleet.site}
+              robots={visible}
+              info={fleet.info}
+              selected={selected}
+              onSelect={setSelected}
+              serverNow={serverNow}
+              showRoutes={showRoutes}
+            />
+          ) : (
+            <div className="map-placeholder">載入平面圖…</div>
+          )}
+          <label className="map-toggle">
+            <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> 顯示巡檢路線
+          </label>
+        </section>
+
+        <aside className="side-panel">
+          {selectedRobot ? (
+            <RobotDetail
+              robot={selectedRobot}
+              info={fleet.info.get(selectedRobot.id)}
+              events={selectedEvents}
+              serverNow={serverNow}
+              onClose={() => setSelected(null)}
+            />
+          ) : (
+            <>
+              <div className="tabs" role="tablist">
+                <button role="tab" aria-selected={tab === 'robots'} onClick={() => setTab('robots')}>
+                  機器狗 <span className="badge">{visible.length}</span>
+                </button>
+                <button role="tab" aria-selected={tab === 'events'} onClick={() => setTab('events')}>
+                  事件
+                </button>
+              </div>
+              {tab === 'robots' ? (
+                <>
+                  <input
+                    className="search"
+                    type="search"
+                    placeholder="搜尋名稱或編號"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <RobotList robots={visible} info={fleet.info} serverNow={serverNow} selected={selected} onSelect={setSelected} />
+                </>
+              ) : (
+                <EventFeed events={fleet.events} info={fleet.info} onSelect={setSelected} />
+              )}
+            </>
+          )}
+        </aside>
+      </main>
+    </div>
+  );
+}

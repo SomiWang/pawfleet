@@ -4,13 +4,17 @@
   "description": "四足機器人（機器狗）車隊管理平台",
   "workspaces": [
     "packages/*",
-    "simulator"
+    "simulator",
+    "backend",
+    "web"
   ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm test --workspaces --if-present",
     "sim": "npm run start -w simulator",
-    "fleetctl": "npm run fleetctl -w simulator --"
+    "fleetctl": "npm run fleetctl -w simulator --",
+    "dev:backend": "npm run dev -w backend",
+    "dev:web": "npm run dev -w web"
   },
   "engines": {
     "node": ">=22"

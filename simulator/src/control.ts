@@ -43,6 +43,8 @@ export function startControlServer(
       send(400, { error: (err as Error).message });
     }
   });
+  // 控制 API 只是展示輔助，埠被占用時不要讓整個模擬器掛掉
+  server.on('error', (err) => deps.log(`control API disabled: ${err.message}`));
   server.listen(port, host, () => deps.log(`control API on http://${host}:${port}`));
   return server;
 }

@@ -1,4 +1,4 @@
-import type { Point } from '@pawfleet/protocol';
+import type { Point } from './index.ts';
 
 /**
  * 預設廠區：120 m × 80 m 的工廠平面圖，原點左上，x 向右、y 向下。
@@ -40,6 +40,7 @@ export const ROUTES: Route[] = [
     name: 'A 棟產線',
     waypoints: [
       { x: 16, y: 20 }, { x: 44, y: 20 }, { x: 44, y: 32 }, { x: 16, y: 32 }, { x: 16, y: 44 }, { x: 44, y: 44 },
+      { x: 48, y: 44 }, { x: 48, y: 14 }, { x: 16, y: 14 },
     ],
   },
   {
@@ -47,6 +48,7 @@ export const ROUTES: Route[] = [
     name: 'B 棟產線',
     waypoints: [
       { x: 76, y: 20 }, { x: 104, y: 20 }, { x: 104, y: 32 }, { x: 76, y: 32 }, { x: 76, y: 44 }, { x: 104, y: 44 },
+      { x: 108, y: 44 }, { x: 108, y: 14 }, { x: 76, y: 14 },
     ],
   },
 ];
@@ -62,3 +64,21 @@ export function dockFor(index: number): Point {
 export function insideSite(p: Point): boolean {
   return p.x >= 0 && p.x <= SITE.width && p.y >= 0 && p.y <= SITE.height;
 }
+
+/** 平面圖上的建築與區域，前端畫圖用（與巡檢路線同一個座標系） */
+export interface Area {
+  id: string;
+  name: string;
+  kind: 'building' | 'aisle' | 'charging';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export const AREAS: Area[] = [
+  { id: 'bldg-a', name: 'A 棟', kind: 'building', x: 4, y: 4, width: 52, height: 52 },
+  { id: 'bldg-b', name: 'B 棟', kind: 'building', x: 64, y: 4, width: 52, height: 52 },
+  { id: 'aisle', name: '主走道', kind: 'aisle', x: 56, y: 2, width: 8, height: 58 },
+  { id: 'charging', name: '充電區', kind: 'charging', x: 3, y: 61, width: 114, height: 16 },
+];

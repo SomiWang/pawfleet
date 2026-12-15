@@ -101,4 +101,4 @@
 ## 座標系
 
 廠區平面圖，單位公尺，原點在左上角，x 向右、y 向下；`heading` 以度為單位，0 = 朝 +x，順時針增加。
-模擬器的預設廠區是 120 m × 80 m（[`simulator/src/floorplan.ts`](../simulator/src/floorplan.ts)）。
+模擬器的預設廠區是 120 m × 80 m（[`packages/protocol/src/site.ts`](../packages/protocol/src/site.ts)，前端與模擬器共用）。

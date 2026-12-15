@@ -1,7 +1,7 @@
 import { RobotAgent, newStats } from './agent.ts';
 import { startControlServer } from './control.ts';
 import { Faults } from './faults.ts';
-import { ROUTES, dockFor } from './floorplan.ts';
+import { ROUTES, dockFor } from '@pawfleet/protocol/site';
 import { loadRootEnv } from './env.ts';
 
 loadRootEnv();

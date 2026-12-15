@@ -5,7 +5,9 @@
   "description": "機器人 ↔ 雲端 MQTT 訊息型別與 topic 工具（對應 docs/schemas）",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./site": "./src/site.ts",
+    "./api": "./src/api.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."
