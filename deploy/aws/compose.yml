@@ -1,5 +1,7 @@
-# Production stack on one EC2 instance. MQTT goes to AWS IoT Core, so there is no Mosquitto here.
-# Run with --env-file /opt/pawfleet/.env; that file and /opt/pawfleet/certs are written from SSM Parameter Store by deploy.sh.
+# Production stack on one EC2 instance. deploy.sh runs it together with the broker override:
+#   docker compose -f compose.yml -f compose.<MQTT_BROKER>.yml --env-file /opt/pawfleet/.env up -d
+# where MQTT_BROKER is "mosquitto" (broker on this instance) or "iot-core" (AWS IoT Core).
+# /opt/pawfleet/.env and /opt/pawfleet/certs are written from SSM Parameter Store by deploy.sh.
 name: pawfleet
 
 services:
@@ -37,14 +39,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_HOST: db
       REDIS_URL: redis://redis:6379
-      MQTT_URL: mqtts://${IOT_ENDPOINT}:8883
-      MQTT_CA_FILE: /certs/AmazonRootCA1.pem
-      MQTT_CERT_FILE: /certs/backend.cert.pem
-      MQTT_KEY_FILE: /certs/backend.private.key
-      MQTT_RETAINED_SNAPSHOT: "false"
       INSTANCE_ID: aws-1
-    volumes:
-      - /opt/pawfleet/certs:/certs:ro
     depends_on:
       db:
         condition: service_healthy
@@ -57,19 +52,11 @@ services:
       context: ../..
       dockerfile: simulator/Dockerfile
     environment:
-      MQTT_URL: mqtts://${IOT_ENDPOINT}:8883
-      MQTT_CA_FILE: /certs/AmazonRootCA1.pem
-      MQTT_CERT_DIR: /certs
       ROBOT_COUNT: ${ROBOT_COUNT:-10}
-      # IoT Core bills per message: report every 5 s by default (change it live from the config panel)
-      TELEMETRY_INTERVAL_MS: ${TELEMETRY_INTERVAL_MS:-5000}
-      # IoT Core's minimum keepalive is 30 s
-      KEEPALIVE_SEC: "30"
+      TELEMETRY_INTERVAL_MS: ${TELEMETRY_INTERVAL_MS:-1000}
       CONTROL_HOST: 0.0.0.0
     ports:
       - "127.0.0.1:8090:8090"   # fault injection API, reachable only through SSM Session Manager
-    volumes:
-      - /opt/pawfleet/certs:/certs:ro
     depends_on:
       - backend
     restart: unless-stopped

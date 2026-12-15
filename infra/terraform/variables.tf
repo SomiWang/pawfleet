@@ -1,3 +1,13 @@
+variable "mqtt_broker" {
+  description = "\"mosquitto\": broker container on the EC2 instance (works on the AWS Free plan). \"iot-core\": AWS IoT Core with one X.509 certificate per robot (needs a paid plan, billed per message)."
+  type        = string
+  default     = "mosquitto"
+  validation {
+    condition     = contains(["mosquitto", "iot-core"], var.mqtt_broker)
+    error_message = "mqtt_broker must be \"mosquitto\" or \"iot-core\"."
+  }
+}
+
 variable "region" {
   description = "Everything runs in one region. AWS IoT Core is not offered in Taipei (ap-east-2), so Tokyo is the default."
   type        = string
@@ -11,7 +21,7 @@ variable "aws_profile" {
 }
 
 variable "robot_count" {
-  description = "Number of simulated robots; each gets its own IoT thing and X.509 certificate"
+  description = "Number of simulated robots (with iot-core, each gets its own IoT thing and X.509 certificate)"
   type        = number
   default     = 10
 }

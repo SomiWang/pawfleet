@@ -10,27 +10,33 @@ umask 077
 mkdir -p "$ROOT/certs"
 aws ssm get-parameter --name /pawfleet/env --with-decryption --query Parameter.Value --output text > "$ROOT/.env"
 
-# One file per parameter under /pawfleet/certs/ (robot and backend certificates and keys)
-next=""
-while :; do
-  page=$(aws ssm get-parameters-by-path --path /pawfleet/certs/ --with-decryption --max-results 10 ${next:+--starting-token "$next"} --output json)
-  echo "$page" | jq -r '.Parameters[] | @base64' | while read -r p; do
-    name=$(echo "$p" | base64 -d | jq -r '.Name | split("/") | last')
-    echo "$p" | base64 -d | jq -r '.Value' > "$ROOT/certs/$name"
+MQTT_BROKER=$(grep '^MQTT_BROKER=' "$ROOT/.env" | cut -d= -f2)
+MQTT_BROKER=${MQTT_BROKER:-mosquitto}
+
+if [ "$MQTT_BROKER" = "iot-core" ]; then
+  # One file per parameter under /pawfleet/certs/ (robot and backend certificates and keys)
+  next=""
+  while :; do
+    page=$(aws ssm get-parameters-by-path --path /pawfleet/certs/ --with-decryption --max-results 10 ${next:+--starting-token "$next"} --output json)
+    echo "$page" | jq -r '.Parameters[] | @base64' | while read -r p; do
+      name=$(echo "$p" | base64 -d | jq -r '.Name | split("/") | last')
+      echo "$p" | base64 -d | jq -r '.Value' > "$ROOT/certs/$name"
+    done
+    next=$(echo "$page" | jq -r '.NextToken // empty')
+    [ -z "$next" ] && break
   done
-  next=$(echo "$page" | jq -r '.NextToken // empty')
-  [ -z "$next" ] && break
-done
-curl -fsSL https://www.amazontrust.com/repository/AmazonRootCA1.pem -o "$ROOT/certs/AmazonRootCA1.pem"
-# Containers run as the non-root "node" user (uid 1000)
-chown -R 1000:1000 "$ROOT/certs"
-chmod 500 "$ROOT/certs"
-chmod 400 "$ROOT/certs"/*
+  curl -fsSL https://www.amazontrust.com/repository/AmazonRootCA1.pem -o "$ROOT/certs/AmazonRootCA1.pem"
+  # Containers run as the non-root "node" user (uid 1000)
+  chown -R 1000:1000 "$ROOT/certs"
+  chmod 500 "$ROOT/certs"
+  chmod 400 "$ROOT/certs"/*
+fi
 
 cd "$ROOT/src"
 git fetch --quiet origin
 git reset --hard --quiet "origin/$(git rev-parse --abbrev-ref HEAD)"
 
-docker compose -f deploy/aws/compose.yml --env-file "$ROOT/.env" up -d --build --remove-orphans
+docker compose -f deploy/aws/compose.yml -f "deploy/aws/compose.$MQTT_BROKER.yml" --env-file "$ROOT/.env" \
+  up -d --build --remove-orphans
 docker image prune -f
-echo "deployed $(git rev-parse --short HEAD)"
+echo "deployed $(git rev-parse --short HEAD) with broker $MQTT_BROKER"

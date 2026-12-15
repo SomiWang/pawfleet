@@ -6,6 +6,16 @@ resource "random_password" "postgres" {
   special = false
 }
 
+resource "random_password" "mqtt_backend" {
+  length  = 32
+  special = false
+}
+
+resource "random_password" "mqtt_robot" {
+  length  = 32
+  special = false
+}
+
 resource "random_password" "basic_auth" {
   length  = 20
   special = false
@@ -17,21 +27,29 @@ locals {
     "POSTGRES_USER=pawfleet",
     "POSTGRES_PASSWORD=${random_password.postgres.result}",
     "POSTGRES_DB=pawfleet",
-    "IOT_ENDPOINT=${data.aws_iot_endpoint.data.endpoint_address}",
+    "MQTT_BROKER=${var.mqtt_broker}",
+    "MQTT_BACKEND_PASSWORD=${random_password.mqtt_backend.result}",
+    "MQTT_ROBOT_PASSWORD=${random_password.mqtt_robot.result}",
+    "IOT_ENDPOINT=${local.use_iot ? data.aws_iot_endpoint.data[0].endpoint_address : ""}",
     "ROBOT_COUNT=${var.robot_count}",
     "SITE_ADDRESS=${local.site_address}",
     "BASIC_AUTH_USER=${var.basic_auth_user}",
     "BASIC_AUTH_PASSWORD=${random_password.basic_auth.result}",
     "",
   ])
-  cert_files = merge(
+  cert_files = local.use_iot ? merge(
     { for id in local.robot_ids : "${id}.cert.pem" => aws_iot_certificate.robot[id].certificate_pem },
     { for id in local.robot_ids : "${id}.private.key" => aws_iot_certificate.robot[id].private_key },
     {
-      "backend.cert.pem"    = aws_iot_certificate.backend.certificate_pem
-      "backend.private.key" = aws_iot_certificate.backend.private_key
+      "backend.cert.pem"    = aws_iot_certificate.backend[0].certificate_pem
+      "backend.private.key" = aws_iot_certificate.backend[0].private_key
     },
-  )
+  ) : {}
+  # for_each keys must not be derived from sensitive values, so list the file names separately
+  cert_names = local.use_iot ? concat(
+    flatten([for id in local.robot_ids : ["${id}.cert.pem", "${id}.private.key"]]),
+    ["backend.cert.pem", "backend.private.key"],
+  ) : []
 }
 
 resource "aws_ssm_parameter" "dotenv" {
@@ -41,8 +59,8 @@ resource "aws_ssm_parameter" "dotenv" {
 }
 
 resource "aws_ssm_parameter" "cert" {
-  for_each = local.cert_files
+  for_each = toset(local.cert_names)
   name     = "/pawfleet/certs/${each.key}"
   type     = "SecureString"
-  value    = each.value
+  value    = local.cert_files[each.key]
 }

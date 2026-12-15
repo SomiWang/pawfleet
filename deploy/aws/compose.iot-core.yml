@@ -1,0 +1,24 @@
+# Broker = AWS IoT Core: X.509 client certificates (one per robot), see docs/deploy-aws.md
+services:
+  backend:
+    environment:
+      MQTT_URL: mqtts://${IOT_ENDPOINT}:8883
+      MQTT_CA_FILE: /certs/AmazonRootCA1.pem
+      MQTT_CERT_FILE: /certs/backend.cert.pem
+      MQTT_KEY_FILE: /certs/backend.private.key
+      # IoT Core has no subscription identifiers and no retained delivery on wildcard subscriptions
+      MQTT_RETAINED_SNAPSHOT: "false"
+    volumes:
+      - /opt/pawfleet/certs:/certs:ro
+
+  simulator:
+    environment:
+      MQTT_URL: mqtts://${IOT_ENDPOINT}:8883
+      MQTT_CA_FILE: /certs/AmazonRootCA1.pem
+      MQTT_CERT_DIR: /certs
+      # IoT Core bills per message: report every 5 s by default (change it live from the config panel)
+      TELEMETRY_INTERVAL_MS: ${TELEMETRY_INTERVAL_MS:-5000}
+      # IoT Core's minimum keepalive is 30 s
+      KEEPALIVE_SEC: "30"
+    volumes:
+      - /opt/pawfleet/certs:/certs:ro

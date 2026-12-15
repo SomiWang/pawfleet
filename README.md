@@ -119,7 +119,7 @@ then compares "times the robots actually executed" with "commands the cloud reco
 The first version marked 3 commands as timed out at 40% loss even though the robots had executed them (their result acks kept getting dropped).
 The fix is to keep resending for 10 s after expiry to "ask for the result": the robot dedups before checking expiry, so it resends the original result (see `docs/protocol.md`).
 
-See [docs/deploy-aws.md](docs/deploy-aws.md) for the AWS deployment (IoT Core + EC2 in Tokyo, Terraform).
+See [docs/deploy-aws.md](docs/deploy-aws.md) for the AWS deployment (EC2 in Tokyo with Terraform; Mosquitto or AWS IoT Core as the broker).
 
 The simulator can also run in a container: `docker compose --profile sim up -d`.
 

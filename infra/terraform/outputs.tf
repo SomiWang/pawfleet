@@ -16,8 +16,8 @@ output "instance_id" {
   value = aws_instance.app.id
 }
 
-output "iot_endpoint" {
-  value = data.aws_iot_endpoint.data.endpoint_address
+output "mqtt_broker" {
+  value = var.mqtt_broker
 }
 
 output "redeploy_command" {
