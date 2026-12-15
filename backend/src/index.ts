@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import Fastify from 'fastify';
 import websocket from '@fastify/websocket';
@@ -38,10 +39,15 @@ let dispatcher: CommandDispatcher | null = null;
 
 if (runIngest) {
   const instance = process.env.INSTANCE_ID ?? hostname();
+  const { caFile, certFile, keyFile } = config.mqtt;
+  // AWS IoT Core authenticates with an X.509 client certificate; local Mosquitto uses username/password
+  const auth =
+    certFile && keyFile
+      ? { cert: readFileSync(certFile), key: readFileSync(keyFile), ca: caFile ? readFileSync(caFile) : undefined }
+      : { username: config.mqtt.username, password: config.mqtt.password };
   mqttClient = mqtt.connect(config.mqtt.url, {
     clientId: `backend-${instance}`.slice(0, 64),
-    username: config.mqtt.username,
-    password: config.mqtt.password,
+    ...auth,
     protocolVersion: 5,
     // Persistent session: the broker keeps QoS 1 events while the backend briefly restarts
     clean: false,

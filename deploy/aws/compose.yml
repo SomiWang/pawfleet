@@ -1,0 +1,96 @@
+# Production stack on one EC2 instance. MQTT goes to AWS IoT Core, so there is no Mosquitto here.
+# Run with --env-file /opt/pawfleet/.env; that file and /opt/pawfleet/certs are written from SSM Parameter Store by deploy.sh.
+name: pawfleet
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_HOST: db
+      REDIS_URL: redis://redis:6379
+      MQTT_URL: mqtts://${IOT_ENDPOINT}:8883
+      MQTT_CA_FILE: /certs/AmazonRootCA1.pem
+      MQTT_CERT_FILE: /certs/backend.cert.pem
+      MQTT_KEY_FILE: /certs/backend.private.key
+      MQTT_RETAINED_SNAPSHOT: "false"
+      INSTANCE_ID: aws-1
+    volumes:
+      - /opt/pawfleet/certs:/certs:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  simulator:
+    build:
+      context: ../..
+      dockerfile: simulator/Dockerfile
+    environment:
+      MQTT_URL: mqtts://${IOT_ENDPOINT}:8883
+      MQTT_CA_FILE: /certs/AmazonRootCA1.pem
+      MQTT_CERT_DIR: /certs
+      ROBOT_COUNT: ${ROBOT_COUNT:-10}
+      # IoT Core bills per message: report every 5 s by default (change it live from the config panel)
+      TELEMETRY_INTERVAL_MS: ${TELEMETRY_INTERVAL_MS:-5000}
+      # IoT Core's minimum keepalive is 30 s
+      KEEPALIVE_SEC: "30"
+      CONTROL_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8090:8090"   # fault injection API, reachable only through SSM Session Manager
+    volumes:
+      - /opt/pawfleet/certs:/certs:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ../..
+      dockerfile: web/Dockerfile
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER}
+      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  caddy-data:

@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored) and fill in
+alert_email = "you@example.com"
+# robot_count        = 10
+# monthly_budget_usd = 40

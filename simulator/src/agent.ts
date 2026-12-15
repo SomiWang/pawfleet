@@ -12,6 +12,8 @@ export interface AgentOptions {
   mqttUrl: string;
   username?: string;
   password?: string;
+  /** TLS client certificate (AWS IoT Core: one certificate per robot); replaces username/password */
+  tls?: { ca?: Buffer; cert: Buffer; key: Buffer };
   keepaliveSec: number;
   faults: Faults;
   stats: Stats;
@@ -65,8 +67,7 @@ export class RobotAgent {
     const lwt: StatusMessage = { v: 1, robotId: this.id, online: false, reason: 'lwt', ts: Date.now() };
     this.client = mqtt.connect(this.opts.mqttUrl, {
       clientId: this.id,
-      username: this.opts.username,
-      password: this.opts.password,
+      ...(this.opts.tls ?? { username: this.opts.username, password: this.opts.password }),
       protocolVersion: 5,
       keepalive: this.opts.keepaliveSec,
       // Persistent session: the broker keeps QoS 1 commands while offline and delivers them on reconnect (the robot then checks expiresAt)

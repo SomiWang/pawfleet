@@ -25,6 +25,16 @@ export const config = {
     password: env.MQTT_BACKEND_PASSWORD ?? '',
     /** Shared subscription group name; backend instances in the same group share the telemetry load */
     shareGroup: env.MQTT_SHARE_GROUP ?? 'ingest',
+    /** TLS client certificate (AWS IoT Core): paths to the CA, certificate and private key; unset = username/password */
+    caFile: env.MQTT_CA_FILE,
+    certFile: env.MQTT_CERT_FILE,
+    keyFile: env.MQTT_KEY_FILE,
+    /**
+     * Read retained status/config snapshots with a separate subscription on startup.
+     * Needs subscription identifiers and retained delivery on wildcard subscriptions, which Mosquitto has
+     * but AWS IoT Core does not; turn it off there (live state is restored from Redis instead).
+     */
+    retainedSnapshot: (env.MQTT_RETAINED_SNAPSHOT ?? 'true') !== 'false',
   },
 
   db: {

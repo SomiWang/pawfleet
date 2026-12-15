@@ -62,6 +62,8 @@ export interface RobotOptions {
   rng?: () => number;
   model?: string;
   firmware?: string;
+  /** Factory default telemetry interval (ms); the cloud can still change it through config/desired */
+  telemetryIntervalMs?: number;
 }
 
 const DRAIN_PER_SEC_MOVING = 0.05; // %/s, about 33 minutes of patrol on a full charge
@@ -119,6 +121,7 @@ export class RobotModel {
     this.rng = opts.rng ?? Math.random;
     this.model = opts.model ?? 'SimDog Q1';
     this.firmware = opts.firmware ?? '0.1.0';
+    if (opts.telemetryIntervalMs !== undefined) this.config.telemetryIntervalMs = opts.telemetryIntervalMs;
   }
 
   // ─── Time ───────────────────────────────────────────

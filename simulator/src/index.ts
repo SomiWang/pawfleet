@@ -3,6 +3,8 @@ import { startControlServer } from './control.ts';
 import { Faults } from './faults.ts';
 import { ROUTES, dockFor } from '@pawfleet/protocol/site';
 import { loadRootEnv } from './env.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 loadRootEnv();
 
@@ -29,6 +31,18 @@ const AUTO_PATROL = (env.AUTO_PATROL ?? 'true') !== 'false';
 const STARTUP_SPREAD_MS = num('STARTUP_SPREAD_MS', Math.min(ROBOT_COUNT * 20, 10_000));
 const CONTROL_PORT = num('CONTROL_PORT', 8090);
 const CONTROL_HOST = env.CONTROL_HOST ?? '127.0.0.1';
+const TELEMETRY_INTERVAL_MS = env.TELEMETRY_INTERVAL_MS ? num('TELEMETRY_INTERVAL_MS', 1000) : undefined;
+/** AWS IoT Core: a folder with {robotId}.cert.pem and {robotId}.private.key per robot, plus the CA in MQTT_CA_FILE */
+const CERT_DIR = env.MQTT_CERT_DIR;
+const CA = env.MQTT_CA_FILE ? readFileSync(env.MQTT_CA_FILE) : undefined;
+
+function tlsFor(id: string) {
+  if (!CERT_DIR) return undefined;
+  const cert = join(CERT_DIR, `${id}.cert.pem`);
+  const key = join(CERT_DIR, `${id}.private.key`);
+  if (!existsSync(cert) || !existsSync(key)) throw new Error(`missing certificate for ${id} in ${CERT_DIR}`);
+  return { ca: CA, cert: readFileSync(cert), key: readFileSync(key) };
+}
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
 
@@ -53,11 +67,13 @@ for (let i = 0; i < ROBOT_COUNT; i++) {
       battery: 40 + ((i * 37) % 60),
       drainMultiplier: num('BATTERY_DRAIN', 1),
       fallRatePerHour: num('FALL_RATE_PER_HOUR', 0.5),
+      telemetryIntervalMs: TELEMETRY_INTERVAL_MS,
     },
     {
       mqttUrl: MQTT_URL,
       username: env.MQTT_USERNAME ?? env.MQTT_ROBOT_USER,
       password: env.MQTT_PASSWORD ?? env.MQTT_ROBOT_PASSWORD,
+      tls: tlsFor(id),
       keepaliveSec: num('KEEPALIVE_SEC', 10),
       faults,
       stats,

@@ -60,6 +60,7 @@ The two roles only talk through Redis and the database, so each scales horizonta
 | [`docs/decisions/`](docs/decisions/) | Architecture decision records: why Mosquitto + IoT Core, why Node.js for the backend |
 | [`db/migrations/`](db/migrations/) | Database schema (hypertable, compression, retention, per-minute continuous aggregate, commands and audit log) |
 | [`infra/mosquitto/`](infra/mosquitto/) | Broker config and an ACL that binds topics to the clientId |
+| [`infra/terraform/`](infra/terraform/), [`deploy/aws/`](deploy/aws/) | AWS deployment: IoT Core things, certificates and policies, EC2, budget alerts; production compose file ([guide](docs/deploy-aws.md)) |
 | [`packages/protocol/`](packages/protocol/) | TypeScript types and topic helpers shared by frontend, backend and simulator |
 | [`simulator/`](simulator/) | Robot dog simulator and the `fleetctl` dev tool |
 | [`backend/`](backend/) | Backend: MQTT ingest, REST API, WebSocket push |
@@ -117,6 +118,8 @@ then compares "times the robots actually executed" with "commands the cloud reco
 
 The first version marked 3 commands as timed out at 40% loss even though the robots had executed them (their result acks kept getting dropped).
 The fix is to keep resending for 10 s after expiry to "ask for the result": the robot dedups before checking expiry, so it resends the original result (see `docs/protocol.md`).
+
+See [docs/deploy-aws.md](docs/deploy-aws.md) for the AWS deployment (IoT Core + EC2 in Tokyo, Terraform).
 
 The simulator can also run in a container: `docker compose --profile sim up -d`.
 

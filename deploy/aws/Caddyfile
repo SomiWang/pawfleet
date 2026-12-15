@@ -1,0 +1,28 @@
+# SITE_ADDRESS is a hostname (e.g. 13-112-0-1.sslip.io) so Caddy gets a Let's Encrypt certificate automatically.
+{$SITE_ADDRESS} {
+	encode gzip
+
+	# No user accounts yet (step 5), so the whole site sits behind one shared password
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+	handle /ws {
+		reverse_proxy backend:3000
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+	}
+}

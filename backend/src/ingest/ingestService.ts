@@ -92,12 +92,14 @@ export class IngestService {
     });
     // MQTT 5 does not deliver retained messages to shared subscriptions, so on startup a normal subscription
     // reads the retained online status and config snapshots once, then unsubscribes
-    const snapshotTopics = [wildcard.status, wildcard.configReported];
-    await this.mqtt.subscribeAsync(snapshotTopics, {
-      qos: 1,
-      properties: { subscriptionIdentifier: SNAPSHOT_SUB_ID },
-    });
-    setTimeout(() => void this.mqtt.unsubscribeAsync(snapshotTopics).catch(() => {}), 3000);
+    if (this.cfg.mqtt.retainedSnapshot) {
+      const snapshotTopics = [wildcard.status, wildcard.configReported];
+      await this.mqtt.subscribeAsync(snapshotTopics, {
+        qos: 1,
+        properties: { subscriptionIdentifier: SNAPSHOT_SUB_ID },
+      });
+      setTimeout(() => void this.mqtt.unsubscribeAsync(snapshotTopics).catch(() => {}), 3000);
+    }
 
     this.writer.start();
     this.stateTimer = setInterval(() => void this.flushState(), this.cfg.ingest.stateFlushMs);

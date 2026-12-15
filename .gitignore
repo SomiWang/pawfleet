@@ -3,3 +3,11 @@ dist/
 .env
 *.log
 infra/mosquitto/generated/
+
+# Terraform: local state holds certificates and passwords
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl.bak
