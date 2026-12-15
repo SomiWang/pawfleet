@@ -1,5 +1,5 @@
--- PawFleet 資料庫初始 schema（PostgreSQL 16 + TimescaleDB）
--- 開發環境由 docker-compose 掛到 /docker-entrypoint-initdb.d，第一次建立 volume 時自動執行。
+-- migrate:no-transaction（連續聚合不能在 transaction 內建立）
+-- PawFleet 資料庫初始 schema（PostgreSQL 16 + TimescaleDB），由後端啟動時的 migration 執行（backend/src/db/migrate.ts）。
 
 CREATE EXTENSION IF NOT EXISTS timescaledb;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;  -- gen_random_uuid()

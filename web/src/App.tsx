@@ -4,6 +4,7 @@ import { StatsBar } from './components/StatsBar.tsx';
 import { RobotList } from './components/RobotList.tsx';
 import { RobotDetail } from './components/RobotDetail.tsx';
 import { EventFeed } from './components/EventFeed.tsx';
+import { FleetEstop } from './components/FleetEstop.tsx';
 import { useFleet, useNow } from './useFleet.ts';
 import { displayState, type DisplayState } from './stateStyle.ts';
 
@@ -40,9 +41,12 @@ export function App() {
         <h1>
           PawFleet <span className="muted">· {fleet.site?.site.name ?? '載入中'}</span>
         </h1>
-        <span className={`conn conn-${fleet.conn}`} role="status">
-          {fleet.conn === 'open' ? '即時連線中' : fleet.conn === 'connecting' ? '連線中…' : '重新連線中…'}
-        </span>
+        <div className="topbar-right">
+          <FleetEstop upsertCommands={fleet.upsertCommands} />
+          <span className={`conn conn-${fleet.conn}`} role="status">
+            {fleet.conn === 'open' ? '即時連線中' : fleet.conn === 'connecting' ? '連線中…' : '重新連線中…'}
+          </span>
+        </div>
       </header>
 
       <StatsBar robots={robots} serverNow={serverNow} filter={filter} onFilter={setFilter} />
@@ -75,6 +79,10 @@ export function App() {
               events={selectedEvents}
               serverNow={serverNow}
               onClose={() => setSelected(null)}
+              commands={fleet.commands}
+              config={fleet.configs.get(selectedRobot.id)}
+              upsertCommands={fleet.upsertCommands}
+              upsertConfig={fleet.upsertConfig}
             />
           ) : (
             <>

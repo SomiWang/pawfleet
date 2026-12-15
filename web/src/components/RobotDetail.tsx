@@ -1,8 +1,10 @@
 import type { RobotEvent } from '@pawfleet/protocol';
-import type { RobotInfo, RobotLive } from '@pawfleet/protocol/api';
+import type { CommandView, ConfigView, RobotInfo, RobotLive } from '@pawfleet/protocol/api';
 import { STATE_COLOR, STATE_LABEL, displayState } from '../stateStyle.ts';
 import { BatteryBar } from './BatteryBar.tsx';
 import { EventFeed } from './EventFeed.tsx';
+import { CommandPanel } from './CommandPanel.tsx';
+import { ConfigPanel } from './ConfigPanel.tsx';
 
 export function RobotDetail({
   robot,
@@ -10,12 +12,20 @@ export function RobotDetail({
   events,
   serverNow,
   onClose,
+  commands,
+  config,
+  upsertCommands,
+  upsertConfig,
 }: {
   robot: RobotLive;
   info: RobotInfo | undefined;
   events: RobotEvent[];
   serverNow: number;
   onClose: () => void;
+  commands: Map<string, CommandView>;
+  config: ConfigView | undefined;
+  upsertCommands: (list: CommandView[]) => void;
+  upsertConfig: (c: ConfigView) => void;
 }) {
   const s = displayState(robot, serverNow);
   const ago = Math.max(0, Math.round((serverNow - robot.lastSeen) / 1000));
@@ -55,7 +65,8 @@ export function RobotDetail({
         <dd>{ago <= 1 ? '剛剛' : `${ago} 秒前`}</dd>
       </dl>
 
-      <p className="hint">遠端指令（暫停、返航、急停）與參數設定在下一步加入。</p>
+      <CommandPanel robot={robot} commands={commands} upsertCommands={upsertCommands} />
+      <ConfigPanel robotId={robot.id} config={config} upsertConfig={upsertConfig} />
 
       <h3>近期事件</h3>
       <EventFeed events={events} compact />

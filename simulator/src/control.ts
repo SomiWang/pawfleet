@@ -14,7 +14,7 @@ export function startControlServer(
   host: string,
   deps: {
     faults: Faults;
-    stats: () => Stats & { robots: number; connected: number };
+    stats: () => Stats & { robots: number; connected: number; commands: Record<string, number> };
     disconnect: (count: number) => number;
     log: (msg: string) => void;
   },

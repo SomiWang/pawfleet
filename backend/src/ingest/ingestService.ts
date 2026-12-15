@@ -5,12 +5,15 @@ import { parseTopic, shared, wildcard } from '@pawfleet/protocol';
 import type { RobotLive } from '@pawfleet/protocol/api';
 import type { Config } from '../config.ts';
 import { Rate, Reservoir } from '../lib/metrics.ts';
-import { isConfigReported, isEvent, isStatus, isTelemetry } from '../lib/validate.ts';
+import { isCommandAck, isConfigReported, isEvent, isStatus, isTelemetry } from '../lib/validate.ts';
+import { publishConfig, type CommandDispatcher } from '../commands/dispatcher.ts';
 import { REDIS_KEYS } from '../lib/redisKeys.ts';
 import { applyStatus, applyTelemetry, emptyLive } from './liveState.ts';
 import { TelemetryWriter, type TelemetryRow } from './telemetryWriter.ts';
 
 const SNAPSHOT_SUB_ID = 1;
+/** 前端 15 秒沒消息顯示「失聯」，後端 60 秒沒消息判定離線 */
+const SILENT_OFFLINE_MS = 60_000;
 
 type Log = { info: (o: object | string, m?: string) => void; warn: (o: object | string, m?: string) => void; error: (o: object | string, m?: string) => void };
 
@@ -30,6 +33,7 @@ export class IngestService {
   private readonly knownRobots = new Set<string>();
   private readonly registering = new Map<string, Promise<void>>();
   private stateTimer: NodeJS.Timeout | null = null;
+  private sweepTimer: NodeJS.Timeout | null = null;
 
   readonly counters = {
     received: 0,
@@ -40,7 +44,10 @@ export class IngestService {
     events: 0,
     duplicateEvents: 0,
     configReported: 0,
+    acks: 0,
   };
+  /** 由 index.ts 接上；ingest 收到 ack 交給派送器處理 */
+  dispatcher: CommandDispatcher | null = null;
   readonly msgRate = new Rate(10);
   /** 端到端延遲：機器人送出（ts）→ 後端收到，毫秒 */
   readonly latency = new Reservoir(10_000);
@@ -81,6 +88,7 @@ export class IngestService {
       [shared(g, wildcard.status)]: { qos: 1 },
       [shared(g, wildcard.event)]: { qos: 1 },
       [shared(g, wildcard.configReported)]: { qos: 1 },
+      [shared(g, wildcard.cmdAck)]: { qos: 1 },
     });
     // MQTT 5 規定 shared subscription 不送 retained 訊息，所以啟動時另外用一般訂閱
     // 讀一次 retained 的上線狀態與參數快照，讀完就退訂
@@ -93,6 +101,7 @@ export class IngestService {
 
     this.writer.start();
     this.stateTimer = setInterval(() => void this.flushState(), this.cfg.ingest.stateFlushMs);
+    this.sweepTimer = setInterval(() => void this.sweepSilent().catch((err) => this.log.error({ err }, 'sweep failed')), 10_000);
     this.log.info({ robots: this.knownRobots.size }, 'ingest started');
   }
 
@@ -186,6 +195,13 @@ export class IngestService {
            WHERE robot_config.reported_version <= EXCLUDED.reported_version`,
           [t.robotId, msg.version, msg.config, msg.rejected ?? [], msg.ts],
         );
+        if (!retained) await publishConfig(this.db, this.redis, t.robotId);
+        return;
+      }
+      case 'cmdAck': {
+        if (!isCommandAck(msg)) return void this.counters.invalid++;
+        this.counters.acks++;
+        await this.dispatcher?.handleAck(t.robotId, msg);
         return;
       }
     }
@@ -276,6 +292,30 @@ export class IngestService {
     }
   }
 
+  /**
+   * Last Will 的漏網之魚：broker 本身當掉或重啟失去 session 時，不會有人送出 Last Will，
+   * 機器狗會一直顯示「在線」。超過 SILENT_OFFLINE_MS 沒有任何訊息就由後端判定離線。
+   */
+  private async sweepSilent(now = Date.now()): Promise<void> {
+    const silent: string[] = [];
+    for (const l of this.live.values()) {
+      if (l.online && now - l.lastSeen > SILENT_OFFLINE_MS) {
+        l.online = false;
+        l.speed = 0;
+        this.dirty.add(l.id);
+        silent.push(l.id);
+      }
+    }
+    if (silent.length === 0) return;
+    this.log.info({ robots: silent }, 'marked offline after silence');
+    await this.db.query(`UPDATE robots SET online = false WHERE id = ANY($1)`, [silent]);
+    await this.db.query(
+      `INSERT INTO robot_connectivity (robot_id, ts, online, reason)
+       SELECT id, now(), false, 'timeout' FROM unnest($1::text[]) AS id ON CONFLICT DO NOTHING`,
+      [silent],
+    );
+  }
+
   metrics() {
     return {
       counters: { ...this.counters },
@@ -288,6 +328,7 @@ export class IngestService {
 
   async stop(): Promise<void> {
     if (this.stateTimer) clearInterval(this.stateTimer);
+    if (this.sweepTimer) clearInterval(this.sweepTimer);
     await this.flushState();
     await this.writer.stop();
   }

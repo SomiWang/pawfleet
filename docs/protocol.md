@@ -37,6 +37,7 @@
 2. 連上後發布 `status` `{"online":true,"reason":"connected"}`（retained）與目前的 `config/reported`（retained），再訂閱 `cmd` 與 `config/desired`。
 3. keepalive 預設 10 秒；機器人無聲斷線時，broker 約 1.5 × keepalive（約 15 秒）後送出 Last Will，地圖上變成離線。
 4. 正常關機先發布 `{"online":false,"reason":"graceful"}` 再斷線，可區分「關機」和「失聯」。
+   broker 本身當掉時沒有人送 Last Will，所以後端另外判定：60 秒沒有任何訊息就記為離線（`reason = timeout`）。
 5. 斷線後用指數退避加隨機抖動（full jitter）重連：`delay = random(0, min(30s, 1s × 2^n))`，避免整個車隊同時重連打垮 broker。
 6. 因為 `config/desired` 是 retained，重連後一訂閱就會拿到最新參數，雲端不用另外補送。
 
@@ -70,10 +71,15 @@
        timeout 未到期│  │重送（attempt+1）      ├──► failed
                     └──┘                       └──► rejected
                     │
-                    └── 超過 expiresAt 仍沒收到 ack ──► timed_out
+                    └── 超過 expiresAt + 10 秒仍沒有結果 ──► timed_out
 ```
 
-- 預設重送間隔：一般指令 2 秒、急停 500 毫秒；到 `expiresAt` 為止。
+- 預設重送間隔：一般指令 2 秒、急停 500 毫秒。已經收到 `received`、但結果 ack 遲遲沒來時，也每 2 秒重送一次，
+  機器人去重後會重發上次的結果。
+- **過期後再問 10 秒結果**：機器人「先去重、再判斷到期」，所以過期後重送的指令，執行過的會拿到當時的結果，
+  沒收到過的會拿到 `rejected / expired`（確定沒執行）。`timed_out` 因此只代表「這段時間完全聯絡不到機器狗，結果未知」。
+  逾時之後才到的真實結果仍會被採用。
+- 派送器用 `FOR UPDATE SKIP LOCKED` 掃描資料表，多個後端實例同時跑也不會重複發送同一輪；後端重啟後由下一個實例接手。
 - 指令狀態全部寫進 `commands` 資料表（見 [`db/migrations`](../db/migrations)），介面可以看到每個指令最後的結果。
 
 ### 指令類型
@@ -97,6 +103,8 @@
 2. 機器人忽略 `version` 小於等於已套用版本的 desired；否則檢查每個欄位是否在硬體允許範圍，套用合法欄位，
    發布 `config/reported`（retained），同一個 `version`，被拒絕的欄位列在 `rejected`。
 3. 後端比對 `desired.version == reported.version` 判斷是否同步；介面顯示「同步中」直到兩者一致。
+4. 雲端新版本號 = max(desired, reported) + 1，避免機器人已套用較新版本（例如之前由其他工具設定）時把新設定當成舊版忽略。
+5. desired 已發布但機器人在線卻 5 秒內沒回報同版本，派送器會再發布一次；機器人離線時不反覆發布（retained，上線就會拿到）。
 
 ## 座標系
 

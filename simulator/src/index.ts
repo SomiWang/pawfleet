@@ -86,11 +86,17 @@ const tickTimer = setInterval(() => {
   }
 }, TICK_MS);
 
-const snapshot = () => ({
-  ...stats,
-  robots: agents.length,
-  connected: agents.filter((a) => a.connected).length,
-});
+const snapshot = () => {
+  const commands = { executed: 0, duplicates: 0, expired: 0, rejected: 0 };
+  for (const a of agents) {
+    const c = a.robot.commandCounters;
+    commands.executed += c.executed;
+    commands.duplicates += c.duplicates;
+    commands.expired += c.expired;
+    commands.rejected += c.rejected;
+  }
+  return { ...stats, robots: agents.length, connected: agents.filter((a) => a.connected).length, commands };
+};
 
 const statsTimer = setInterval(() => {
   const s = snapshot();

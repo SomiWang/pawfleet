@@ -1,7 +1,7 @@
 import type { Redis } from 'ioredis';
 import type { WebSocket } from 'ws';
 import type { RobotEvent } from '@pawfleet/protocol';
-import type { ClientMessage, RobotLive, ServerMessage } from '@pawfleet/protocol/api';
+import type { ClientMessage, CommandView, ConfigView, RobotLive, ServerMessage } from '@pawfleet/protocol/api';
 import { REDIS_KEYS } from '../lib/redisKeys.ts';
 
 interface Client {
@@ -36,7 +36,12 @@ export class WsHub {
   async start(): Promise<void> {
     // 先訂閱再讀快照，避免兩者之間的變動漏掉（重複收到沒關係，以 ts 較新的為準）
     this.sub.on('message', (channel, message) => this.onRedisMessage(channel, message));
-    await this.sub.subscribe(REDIS_KEYS.stateChannel, REDIS_KEYS.eventsChannel);
+    await this.sub.subscribe(
+      REDIS_KEYS.stateChannel,
+      REDIS_KEYS.eventsChannel,
+      REDIS_KEYS.commandsChannel,
+      REDIS_KEYS.configChannel,
+    );
     const saved = await this.redis.hgetall(REDIS_KEYS.state);
     for (const json of Object.values(saved)) this.merge(JSON.parse(json) as RobotLive);
     this.timer = setInterval(() => this.push(), this.opts.pushIntervalMs);
@@ -54,6 +59,15 @@ export class WsHub {
       this.stats.events++;
       const out = JSON.stringify({ type: 'event', event } satisfies ServerMessage);
       for (const c of this.clients) if (!c.filter || c.filter.has(event.robotId)) this.send(c, out);
+    } else if (channel === REDIS_KEYS.commandsChannel) {
+      // 指令狀態變動：使用者正在等結果，立即推送
+      const command = JSON.parse(message) as CommandView;
+      const out = JSON.stringify({ type: 'command', command } satisfies ServerMessage);
+      for (const c of this.clients) if (!c.filter || c.filter.has(command.robotId)) this.send(c, out);
+    } else if (channel === REDIS_KEYS.configChannel) {
+      const config = JSON.parse(message) as ConfigView;
+      const out = JSON.stringify({ type: 'config', config } satisfies ServerMessage);
+      for (const c of this.clients) if (!c.filter || c.filter.has(config.robotId)) this.send(c, out);
     }
   }
 

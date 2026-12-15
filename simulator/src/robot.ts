@@ -15,6 +15,7 @@ import type {
   StartMissionParams,
   Telemetry,
 } from '@pawfleet/protocol';
+import { COMMAND_ALLOWED_STATES } from '@pawfleet/protocol';
 import { insideSite } from '@pawfleet/protocol/site';
 import { Lru } from './lru.ts';
 
@@ -69,16 +70,7 @@ const CHARGE_PER_SEC = 0.5;
 const ARRIVE_EPS = 0.15; // m
 const FALL_RECOVERY_MS = 8_000;
 
-const ALLOWED: Record<Command['type'], ReadonlySet<RobotState> | 'any'> = {
-  pause: new Set(['patrolling', 'returning']),
-  resume: new Set(['paused']),
-  return_to_dock: new Set(['idle', 'patrolling', 'returning', 'charging', 'paused']),
-  estop: 'any',
-  release_estop: new Set(['estopped']),
-  set_speed: new Set(['idle', 'patrolling', 'returning', 'charging', 'paused']),
-  start_mission: new Set(['idle', 'paused', 'charging']),
-  cancel_mission: new Set(['patrolling', 'paused']),
-};
+const ALLOWED = COMMAND_ALLOWED_STATES;
 
 export class RobotModel {
   readonly id: string;
@@ -105,6 +97,9 @@ export class RobotModel {
   config: Required<RobotConfig> = { ...FACTORY_CONFIG };
   configVersion = 0;
   private configRejected: string[] = [];
+
+  /** 指令統計：executed 是真正執行（completed）的次數，duplicates 是被去重擋下的重送 */
+  readonly commandCounters = { executed: 0, duplicates: 0, expired: 0, rejected: 0 };
 
   /** 最近處理過的指令 → 最後送出的 ack 狀態（去重用） */
   private readonly processed = new Lru<string, { status: AckStatus; reason?: AckReason }>(1000);
@@ -270,6 +265,7 @@ export class RobotModel {
     // 1. 去重：同一個 commandId 不執行第二次，只重發上次的結果
     const prev = this.processed.get(cmd.commandId);
     if (prev) {
+      this.commandCounters.duplicates++;
       this.ack(cmd.commandId, prev.status, now, prev.reason, true);
       return;
     }
@@ -373,6 +369,9 @@ export class RobotModel {
   }
 
   private finish(commandId: string, status: AckStatus, now: number, reason?: AckReason): void {
+    if (status === 'completed') this.commandCounters.executed++;
+    else if (reason === 'expired') this.commandCounters.expired++;
+    else this.commandCounters.rejected++;
     this.processed.set(commandId, reason ? { status, reason } : { status });
     this.ack(commandId, status, now, reason);
   }

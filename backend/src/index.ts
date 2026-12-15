@@ -8,6 +8,9 @@ import { config } from './config.ts';
 import { IngestService } from './ingest/ingestService.ts';
 import { WsHub } from './ws/hub.ts';
 import { registerRoutes } from './api/routes.ts';
+import { registerCommandRoutes } from './api/commandRoutes.ts';
+import { CommandDispatcher } from './commands/dispatcher.ts';
+import { migrate } from './db/migrate.ts';
 
 /**
  * 角色（ROLE）：
@@ -26,9 +29,12 @@ const db = new pg.Pool({ connectionString: config.db.connectionString, max: conf
 db.on('error', (err) => log.error({ err }, 'pg pool error'));
 const redis = new Redis(config.redisUrl, { maxRetriesPerRequest: 3 });
 
+await migrate(db, (m) => log.info(m));
+
 let ingest: IngestService | null = null;
 let hub: WsHub | null = null;
 let mqttClient: mqtt.MqttClient | null = null;
+let dispatcher: CommandDispatcher | null = null;
 
 if (runIngest) {
   const instance = process.env.INSTANCE_ID ?? hostname();
@@ -46,7 +52,10 @@ if (runIngest) {
   mqttClient.on('error', (err) => log.error({ err }, 'mqtt error'));
   await new Promise<void>((resolve) => mqttClient!.once('connect', () => resolve()));
   ingest = new IngestService(config, mqttClient, db, redis, log);
+  dispatcher = new CommandDispatcher(db, mqttClient, redis, new Redis(config.redisUrl), log);
+  ingest.dispatcher = dispatcher;
   await ingest.start();
+  await dispatcher.start();
 }
 
 if (runApi) {
@@ -54,12 +63,14 @@ if (runApi) {
   await hub.start();
   await app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/ws', { websocket: true }, (socket) => hub!.addClient(socket));
+  registerCommandRoutes(app, { db, redis, hub });
   registerRoutes(app, {
     db,
     hub,
     metrics: () => ({
       role: ROLE,
       ingest: ingest?.metrics() ?? null,
+      commands: dispatcher?.metrics() ?? null,
       ws: { clients: hub!.clientCount, ...hub!.stats },
       memoryMB: Math.round(process.memoryUsage().rss / 1024 / 1024),
     }),
@@ -74,6 +85,7 @@ async function shutdown(signal: string) {
   closing = true;
   log.info(`${signal}: shutting down`);
   hub?.stop();
+  dispatcher?.stop();
   await app.close();
   await ingest?.stop();
   await mqttClient?.endAsync();

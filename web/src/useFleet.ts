@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Point, RobotEvent } from '@pawfleet/protocol';
-import type { RobotInfo, RobotLive, RobotView, ServerMessage } from '@pawfleet/protocol/api';
+import type { CommandView, ConfigView, RobotInfo, RobotLive, RobotView, ServerMessage } from '@pawfleet/protocol/api';
 import type { Area, Route } from '@pawfleet/protocol/site';
 
 export interface SiteData {
@@ -22,6 +22,30 @@ export interface FleetData {
   clockOffset: number;
   /** 最近一次收到推播的時間（本機） */
   lastUpdate: number;
+  /** 指令（commandId → 最新狀態），來源是 REST 歷史 + WebSocket 即時更新 */
+  commands: Map<string, CommandView>;
+  configs: Map<string, ConfigView>;
+  upsertCommands: (list: CommandView[]) => void;
+  upsertConfig: (c: ConfigView) => void;
+}
+
+const MAX_COMMANDS = 2000;
+const STATUS_RANK: Record<CommandView['status'], number> = {
+  queued: 0, sent: 1, received: 2, timed_out: 3, completed: 4, failed: 4, rejected: 4,
+};
+
+/** 合併指令狀態：同一個指令只往前走（REST 與 WebSocket 到達順序不一定） */
+function mergeCommands(prev: Map<string, CommandView>, list: CommandView[]): Map<string, CommandView> {
+  const next = new Map(prev);
+  for (const c of list) {
+    const cur = next.get(c.id);
+    if (!cur || STATUS_RANK[c.status] >= STATUS_RANK[cur.status]) next.set(c.id, cur ? { ...c, attempts: Math.max(c.attempts, cur.attempts) } : c);
+  }
+  if (next.size > MAX_COMMANDS) {
+    const sorted = [...next.values()].sort((a, b) => b.issuedAt - a.issuedAt).slice(0, MAX_COMMANDS);
+    return new Map(sorted.map((c) => [c.id, c]));
+  }
+  return next;
 }
 
 const MAX_EVENTS = 200;
@@ -39,6 +63,20 @@ export function useFleet(): FleetData {
   const [clockOffset, setClockOffset] = useState(0);
   const [lastUpdate, setLastUpdate] = useState(0);
   const knownIds = useRef(new Set<string>());
+  const [commands, setCommands] = useState<Map<string, CommandView>>(new Map());
+  const [configs, setConfigs] = useState<Map<string, ConfigView>>(new Map());
+  const upsertCommands = useCallback((list: CommandView[]) => setCommands((prev) => mergeCommands(prev, list)), []);
+  const upsertConfig = useCallback(
+    (c: ConfigView) =>
+      setConfigs((prev) => {
+        const cur = prev.get(c.robotId);
+        // 版本較舊的不覆蓋
+        if (cur && cur.desiredVersion > c.desiredVersion) return prev;
+        if (cur && cur.desiredVersion === c.desiredVersion && cur.reportedVersion > c.reportedVersion) return prev;
+        return new Map(prev).set(c.robotId, c);
+      }),
+    [],
+  );
 
   const loadRobots = async () => {
     const robots = (await (await fetch('/api/robots')).json()) as RobotView[];
@@ -83,6 +121,10 @@ export function useFleet(): FleetData {
           if (unknown) void loadRobots();
         } else if (msg.type === 'event') {
           setEvents((prev) => [msg.event, ...prev].slice(0, MAX_EVENTS));
+        } else if (msg.type === 'command') {
+          upsertCommands([msg.command]);
+        } else if (msg.type === 'config') {
+          upsertConfig(msg.config);
         }
       };
       ws.onclose = () => {
@@ -100,7 +142,7 @@ export function useFleet(): FleetData {
     };
   }, []);
 
-  return { site, info, live, events, conn, clockOffset, lastUpdate };
+  return { site, info, live, events, conn, clockOffset, lastUpdate, commands, configs, upsertCommands, upsertConfig };
 }
 
 /** 每秒觸發一次重繪，讓「多久前更新」「失聯」這類跟時間有關的顯示會動 */

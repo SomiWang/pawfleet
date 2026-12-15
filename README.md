@@ -3,12 +3,12 @@
 一個能同時監控、派任務、遠端控制 N 台機器狗的雲端平台。機器人一律用模擬器，重點放在雲端與平台：
 高併發連線、指令下發的可靠性、斷線重連、大量高頻遙測的儲存。
 
-> 目前進度：**第 2 步完成**。模擬機器狗 → MQTT → 後端 → TimescaleDB／Redis → WebSocket → React 即時地圖，整條路徑已打通。
-> 下一步是遠端指令與參數設定的後端與介面。
+> 目前進度：**第 3 步完成**。即時地圖之外，可以從網頁對單台或全隊下指令（暫停、返航、急停…），
+> 看到每個指令從送出、送達到結果的時間軸，也能遠端改參數並確認機器狗已套用。在 40% 掉封包下仍然每個指令都有正確結果、沒有重複執行。
 
-![車隊即時地圖](docs/images/robot-detail.png)
+![車隊即時地圖與遠端指令](docs/images/commands.png)
 
-<sub>選取一台機器狗：藍線是最近 5 分鐘的軌跡（低電量返航充電後回到巡檢路線），右側是即時狀態與事件。手機版見 [docs/images/mobile.png](docs/images/mobile.png)。</sub>
+<sub>選取一台機器狗：藍線是最近的軌跡，右側可以下指令，每個指令顯示送出、機器狗收到、結果的時間；速度設 2.5 m/s 超過這個型號的上限，被機器狗拒絕。更多截圖：[軌跡與事件](docs/images/robot-detail.png)、[手機版地圖](docs/images/mobile.png)、[手機版指令](docs/images/commands-mobile.png)。</sub>
 
 ## 架構
 
@@ -68,9 +68,9 @@
 
 ```bash
 cp .env.example .env
-docker compose up -d          # Mosquitto、TimescaleDB、Redis
+docker compose up -d          # Mosquitto、TimescaleDB、Redis（資料表由後端啟動時建立）
 npm install
-npm test                      # 模擬器與後端的單元測試
+npm test                      # 模擬器與後端的測試（後端整合測試會在 db 裡另建 pawfleet_test）
 
 npm run dev:backend           # 後端 http://localhost:3000（終端機 1）
 npm run sim                   # 啟動 10 台機器狗（終端機 2）
@@ -88,12 +88,36 @@ npm run dev:web               # 前端 http://localhost:5173（終端機 3）
 | `GET /api/robots/:id` | 單台詳細資訊與參數（desired／reported） |
 | `GET /api/robots/:id/track?minutes=5` | 最近的移動軌跡（從 TimescaleDB 讀） |
 | `GET /api/events?robotId=&limit=` | 近期事件 |
-| `GET /api/metrics` | 每秒訊息數、端到端延遲 p50/p95/p99、批次寫入狀態、WebSocket 推播統計 |
-| `WS /ws` | 連上先收快照，之後收增量更新與事件；可送 `{"type":"subscribe","robots":["dog-001"]}` 只收部分 |
+| `POST /api/robots/:id/commands` | 下指令 `{"type":"pause"}`、`{"type":"set_speed","params":{"speed":1.2}}`，回 202 與指令狀態 |
+| `GET /api/robots/:id/commands` | 這台最近的指令與結果 |
+| `GET /api/commands/:id` | 單一指令狀態 |
+| `GET /api/commands/stats?minutes=10` | 各狀態數量、平均送出次數、結果延遲 p50/p99 |
+| `POST /api/fleet/estop` | 全隊急停（不帶參數＝所有在線的；可帶 `robotIds`） |
+| `GET`／`PUT /api/robots/:id/config` | 參數 desired／reported 與同步狀態；PUT 只需送要改的欄位 |
+| `GET /api/metrics` | 每秒訊息數、端到端延遲 p50/p95/p99、批次寫入狀態、指令派送統計、WebSocket 推播統計 |
+| `WS /ws` | 連上先收快照，之後收增量更新、事件、指令狀態、參數變動；可送 `{"type":"subscribe","robots":["dog-001"]}` 只收部分 |
+
+### 指令可靠性測試
+
+```bash
+npm run reliability -w backend -- --commands 200 --drop 0.2 --latency 200
+```
+
+經由正式 REST API 對所有在線機器狗下 200 個指令，同時透過模擬器控制 API 開啟掉封包與延遲，
+最後比對「機器狗實際執行的次數」與「雲端記錄為完成的數量」。開發機實測（10 台，每個指令有效期 20 秒）：
+
+| 掉封包／延遲 | 結果 | 送出次數 | 下指令 → 收到結果 | 機器狗擋下的重複 | 執行次數 = 完成數 |
+|---|---|---|---|---|---|
+| 0%／0 ms | 200 完成 | 全部 1 次 | p50 48 ms、p99 63 ms | 0 | 200 = 200 |
+| 20%／≤200 ms | 200 完成 | 67% 1 次，最多 6 次 | p50 275 ms、p99 8.5 秒 | 55 | 200 = 200 |
+| 40%／≤200 ms | 200 完成 | 最多 13 次 | p50 2.3 秒、p99 18.8 秒 | 141 | 200 = 200 |
+
+第一版在 40% 時有 3 個指令被判定逾時，但機器狗其實已經執行（結果 ack 一直被丟掉）。
+修正方式是過期後再重送 10 秒「問結果」：機器狗先去重再判斷到期，所以會重發當時的結果（見 `docs/protocol.md`）。
 
 模擬器也可以跑在容器裡：`docker compose --profile sim up -d`。
 
-### 下指令與改參數（後端完成前用 `fleetctl`）
+### 直接用 MQTT 下指令（除錯工具 `fleetctl`）
 
 ```bash
 npm run fleetctl -- cmd dog-003 pause
@@ -103,7 +127,7 @@ npm run fleetctl -- cmd dog-003 estop
 npm run fleetctl -- config dog-003 '{"patrolSpeed":0.8,"returnBatteryThreshold":30}'
 ```
 
-`fleetctl cmd` 使用與之後後端指令服務相同的邏輯：送出 → 等 ack → 逾時用同一個 commandId 重送 → 到期仍無結果判定 timed_out。
+平常從網頁或 REST API 下指令即可；`fleetctl` 繞過後端、直接以後端身分發 MQTT，用來單獨測試機器狗端。它的重送邏輯與後端派送器相同：送出 → 等 ack → 逾時用同一個 commandId 重送 → 到期仍無結果判定 timed_out。
 
 ### 故障注入（展示「故意弄壞它」）
 
@@ -173,13 +197,19 @@ docker compose restart mosquitto                                          # 重�
 - **背壓**：資料庫變慢時遙測暫存在記憶體（上限 5 萬筆，超過丟最舊的並記數）；瀏覽器網路慢時跳過該輪推播，下一輪送最新狀態。
 - **retained 與 shared subscription**：MQTT 5 規定 shared subscription 不送 retained 訊息，所以後端啟動時另用一般訂閱
   （帶 subscription identifier）讀一次上線狀態快照，讀完退訂。
+- **指令派送以資料庫為準**：API 只寫入 `commands` 並叫醒派送器；派送器用 `FOR UPDATE SKIP LOCKED` 掃描、重送、判定逾時，
+  可多實例、可重啟接手。機器狗端以 commandId 去重，所以重送永遠安全（at-least-once 傳送 + 冪等執行 ≈ exactly-once 效果）。
+- **急停**：最高優先、重送間隔 500 ms、機器狗端不看到期時間；網頁有「全隊急停」（按兩次確認，不用瀏覽器對話框）。
+- **Last Will 的漏網之魚**：broker 當掉時不會送 Last Will，後端 60 秒沒收到消息就自行判定離線。
+- **資料庫 migration**：後端啟動時依序執行 `db/migrations`，用 advisory lock 避免多實例同時執行；
+  TimescaleDB 連續聚合不能在 transaction 內建立，這類檔案標記 `migrate:no-transaction` 後逐句執行。
 - **地圖用 SVG 而不是 Leaflet**：巡檢場域是室內平面圖、座標單位是公尺，SVG 直接用同一個座標系，不需要經緯度投影。
 
 ## 開發步驟
 
 1. ✅ 地基：Docker Compose、通訊協定與 schema、資料庫、模擬器
 2. ✅ 最細完整路徑：後端接收遙測 → TimescaleDB 與 Redis → WebSocket → React 地圖
-3. 指令與參數：後端指令服務狀態機、重送排程、參數對帳介面
+3. ✅ 指令與參數：後端指令服務狀態機、重送排程、參數對帳介面、全隊急停、可靠性測試
 4. 3D 姿態檢視（約 2～3 天）：點一台機器狗開 3D 視窗（React Three Fiber），顯示簡化的四足模型；
    模擬器在遙測加送機身傾角（roll／pitch）與四條腿的關節角度，跌倒時看得出機身翻倒
 5. 任務、歷史圖表、JWT 登入與三種角色、稽核紀錄

@@ -147,6 +147,32 @@ export const DEFAULT_COMMAND_TTL_MS: Record<CommandType, number> = {
   cancel_mission: 10_000,
 };
 
+/**
+ * 每種指令在哪些機器人狀態下可以執行。機器人端以此為準（不合法回 rejected/invalid_state），
+ * 前端用同一份表決定按鈕能不能按，兩邊不會不一致。
+ */
+export const COMMAND_ALLOWED_STATES: Record<CommandType, ReadonlySet<RobotState> | 'any'> = {
+  pause: new Set(['patrolling', 'returning']),
+  resume: new Set(['paused']),
+  return_to_dock: new Set(['idle', 'patrolling', 'returning', 'charging', 'paused']),
+  estop: 'any',
+  release_estop: new Set(['estopped']),
+  set_speed: new Set(['idle', 'patrolling', 'returning', 'charging', 'paused']),
+  start_mission: new Set(['idle', 'paused', 'charging']),
+  cancel_mission: new Set(['patrolling', 'paused']),
+};
+
+export function commandAllowed(type: CommandType, state: RobotState | null | undefined): boolean {
+  const allowed = COMMAND_ALLOWED_STATES[type];
+  if (allowed === 'any') return true;
+  return state != null && allowed.has(state);
+}
+
+/** 雲端重送間隔（毫秒）：急停要更積極 */
+export const COMMAND_RETRY_MS = { normal: 2000, emergency: 500 } as const;
+
+export const COMMAND_TYPES = Object.keys(DEFAULT_COMMAND_TTL_MS) as CommandType[];
+
 // ─── Topics ───────────────────────────────────────────────
 
 export const topics = {

@@ -143,3 +143,63 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .event.sev-critical { box-shadow: inset 3px 0 0 #d64545; padding-left: 9px; background: #fff5f5; }
 .event-feed.compact { padding: 0; }
 .link { background: none; border: none; padding: 0; color: var(--accent); }
+
+/* ── 指令與參數（第 3 步） ─────────── */
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+.fleet-estop { display: flex; align-items: center; gap: 6px; }
+.small { font-size: 12px; }
+.btn {
+  padding: 7px 12px; border: 1px solid #cfd5de; border-radius: 8px; background: var(--panel); font-weight: 500;
+}
+.btn:hover:not(:disabled) { border-color: #9aa3b0; background: #f8f9fb; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.small { padding: 4px 10px; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; margin-top: 10px; }
+.btn-primary:hover:not(:disabled) { background: #2559c9; border-color: #2559c9; }
+.btn-estop { background: #d64545; border-color: #d64545; color: #fff; font-weight: 700; }
+.btn-estop:hover:not(:disabled) { background: #b83232; border-color: #b83232; }
+.btn-estop-outline { border-color: #d64545; color: #d64545; font-weight: 600; }
+.btn-release { background: #fff4e0; border-color: #d69e2e; color: #8a5a00; font-weight: 700; }
+.command-panel > .btn-estop, .command-panel > .btn-release { width: 100%; padding: 10px; font-size: 15px; }
+.btn-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 8px; }
+.speed-row { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; margin-top: 10px; }
+.speed-row input { width: 100%; }
+.speed-value { font-variant-numeric: tabular-nums; font-size: 12px; width: 58px; text-align: right; }
+.hint-inline { font-size: 12px; color: #8a5a00; margin: 4px 0 0 !important; }
+.warn { background: #fff4e0; color: #8a5a00; padding: 6px 10px; border-radius: 8px; font-size: 12px; }
+.error { color: #b83232; font-size: 12px; margin-top: 6px !important; }
+
+.command-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.command { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+.command-head { display: flex; align-items: center; gap: 8px; }
+.command-head strong { font-size: 13px; }
+.command-head time { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--bg); color: var(--muted); font-weight: 600; }
+.chip.st-completed, .chip.sync-synced { background: #e6f6ec; color: #1f7a45; }
+.chip.st-rejected, .chip.st-failed, .chip.st-timed_out, .chip.sync-partially_rejected { background: #fdecec; color: #b83232; }
+.chip.st-sent, .chip.st-received, .chip.st-queued, .chip.sync-pending { background: #e9f0fe; color: #2559c9; }
+.timeline { display: flex; gap: 4px; margin-top: 6px; }
+.step {
+  flex: 1; font-size: 11px; color: #9aa3b0; border-top: 3px solid #e1e5eb; padding-top: 3px;
+  display: flex; flex-direction: column;
+}
+.step.reached { color: var(--text); border-top-color: var(--accent); }
+.st-completed .step.reached:last-child { border-top-color: #1f9d55; }
+.st-rejected .step.reached:last-child, .st-failed .step.reached:last-child, .st-timed_out .step.reached:last-child { border-top-color: #d64545; }
+.step small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.reason { font-size: 12px; color: #b83232; margin: 4px 0 0 !important; }
+
+.config-panel { margin-top: 6px; }
+.config-panel h3 { display: flex; align-items: center; gap: 8px; }
+.config-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+.config-table th, .config-table td { padding: 5px 4px; text-align: left; border-bottom: 1px solid var(--line); }
+.config-table thead th { font-size: 11px; color: var(--muted); font-weight: 500; }
+.config-table tbody th { font-weight: 500; color: var(--muted); white-space: nowrap; }
+.config-table td.rejected { color: #b83232; }
+.config-table td small { display: block; font-size: 11px; }
+.config-table input { width: 100%; max-width: 110px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+
+@media (max-width: 900px) {
+  .topbar { flex-wrap: wrap; }
+  .fleet-estop .muted { display: none; }
+}
