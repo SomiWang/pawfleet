@@ -158,7 +158,7 @@ docker compose restart mosquitto                                          # 重�
 | 1000 台時一個瀏覽器的推播量 | 每秒 2 次、每次約 500 台、約 218 KB/s（之後可做差量編碼或只推可視範圍） |
 | 讓 3 台突然斷線 | 資料庫記錄 `lwt` 離線與重新上線；重啟後端時 retained 快照不會被誤記成上下線歷史 |
 
-以上是開發機單次測量（Docker 本機），正式壓測（逐步加量找上限、瓶頸分析）在第 5 步。
+以上是開發機單次測量（Docker 本機），正式壓測（逐步加量找上限、瓶頸分析）在第 6 步。
 
 ## 設計重點（摘要，細節見 `docs/protocol.md`）
 
@@ -180,7 +180,9 @@ docker compose restart mosquitto                                          # 重�
 1. ✅ 地基：Docker Compose、通訊協定與 schema、資料庫、模擬器
 2. ✅ 最細完整路徑：後端接收遙測 → TimescaleDB 與 Redis → WebSocket → React 地圖
 3. 指令與參數：後端指令服務狀態機、重送排程、參數對帳介面
-4. 任務、歷史圖表、JWT 登入與三種角色、稽核紀錄
-5. 壓測與數據：1000 台、故障注入、p50/p99
-6. 上 AWS：Terraform、IoT Core、TLS、GitHub Actions
-7. 包裝：架構圖、展示影片
+4. 3D 姿態檢視（約 2～3 天）：點一台機器狗開 3D 視窗（React Three Fiber），顯示簡化的四足模型；
+   模擬器在遙測加送機身傾角（roll／pitch）與四條腿的關節角度，跌倒時看得出機身翻倒
+5. 任務、歷史圖表、JWT 登入與三種角色、稽核紀錄
+6. 壓測與數據：1000 台、故障注入、p50/p99
+7. 上 AWS：Terraform、IoT Core、TLS、GitHub Actions
+8. 包裝：架構圖、展示影片
