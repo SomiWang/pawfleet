@@ -60,6 +60,9 @@ export function FleetMap({
   const trail = useTrail(planning ? null : selected, selectedLive);
   const activeRoute = planning ? null : missionRoute(selectedLive?.missionId ?? null, missions, site);
 
+  // Smaller markers for big fleets so hundreds of robots on the same aisles stay readable
+  const markerScale = robots.length > 300 ? 0.55 : robots.length > 100 ? 0.75 : 1;
+
   const onClick = (e: MouseEvent<SVGSVGElement>) => {
     if (!planning) return onSelect(null);
     const ctm = svgRef.current?.getScreenCTM();
@@ -115,6 +118,7 @@ export function FleetMap({
             color={STATE_COLOR[displayState(r, serverNow)]}
             selected={r.id === selected}
             onSelect={onSelect}
+            scale={markerScale}
           />
         ) : null,
       )}
@@ -248,12 +252,14 @@ const RobotMarker = memo(function RobotMarker({
   color,
   selected,
   onSelect,
+  scale,
 }: {
   robot: RobotLive;
   label: string;
   color: string;
   selected: boolean;
   onSelect: (id: string) => void;
+  scale: number;
 }) {
   const { x, y } = robot.pos!;
   return (
@@ -270,7 +276,7 @@ const RobotMarker = memo(function RobotMarker({
       onKeyDown={(e) => e.key === 'Enter' && onSelect(robot.id)}
     >
       {selected && <circle r={3} className="robot-halo" />}
-      <g style={{ transform: `rotate(${robot.heading}deg)` }} className="robot-body">
+      <g style={{ transform: `rotate(${robot.heading}deg) scale(${selected ? 1 : scale})` }} className="robot-body">
         <circle r={1.4} fill={color} />
         <path d="M 1.2 -0.8 L 2.6 0 L 1.2 0.8 Z" fill={color} />
       </g>

@@ -63,7 +63,11 @@ export class RobotAgent {
     return this.client?.connected ?? false;
   }
 
+  /** Whether start() was called (robots added in a batch connect one after another) */
+  started = false;
+
   start(): void {
+    this.started = true;
     const lwt: StatusMessage = { v: 1, robotId: this.id, online: false, reason: 'lwt', ts: Date.now() };
     this.client = mqtt.connect(this.opts.mqttUrl, {
       clientId: this.id,
@@ -199,6 +203,24 @@ export class RobotAgent {
       this.reconnectTimer = null;
       if (!this.stopped) this.client?.reconnect();
     }, delay);
+  }
+
+  /**
+   * Take the robot out of the fleet: graceful offline, then clear its retained status and reported config
+   * so the cloud drops it from the live view (an empty retained message deletes the retained one).
+   */
+  async decommission(): Promise<void> {
+    this.stopped = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    const c = this.client;
+    if (!c) return;
+    if (c.connected) {
+      const bye: StatusMessage = { v: 1, robotId: this.id, online: false, reason: 'graceful', ts: Date.now() };
+      await c.publishAsync(topics.status(this.id), JSON.stringify(bye), { qos: 1, retain: true }).catch(() => {});
+      await c.publishAsync(topics.configReported(this.id), '', { qos: 1, retain: true }).catch(() => {});
+      await c.publishAsync(topics.status(this.id), '', { qos: 1, retain: true }).catch(() => {});
+    }
+    await c.endAsync().catch(() => {});
   }
 
   /** Clean shutdown: publish a graceful offline status first, then disconnect (no Last Will) */

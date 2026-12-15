@@ -3,6 +3,8 @@ export const REDIS_KEYS = {
   state: 'fleet:state',
   /** PUB/SUB: changed RobotLive[] (ingest -> every API instance) */
   stateChannel: 'fleet:state:updates',
+  /** PUB/SUB: robot ids taken out of the fleet (string[]); every API instance drops them from its snapshot */
+  removedChannel: 'fleet:removed',
   /** PUB/SUB: deduplicated robot events */
   eventsChannel: 'fleet:events',
   /** PUB/SUB: command status changes (CommandView) */

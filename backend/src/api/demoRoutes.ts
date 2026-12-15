@@ -2,12 +2,19 @@ import type { FastifyInstance } from 'fastify';
 import type { SimulatorSettings } from '@pawfleet/protocol/api';
 
 /**
- * Demo controls: the backend proxies a few simulator knobs (battery speed, packet loss, latency)
+ * Demo controls: the backend proxies a few simulator knobs (fleet size, battery speed, packet loss, latency)
  * so a live demo can show auto-return and command resending from the web UI.
  * Only enabled when SIM_CONTROL_URL is set; the simulator control API itself is never exposed.
  * With real robots this route simply does not exist.
  */
-export function registerDemoRoutes(app: FastifyInstance, simControlUrl: string | undefined): void {
+/** A large demo fleet shrinks back on its own, so a forgotten 1000-robot run does not keep a small instance busy */
+const LARGE_FLEET_RESET_MS = 15 * 60_000;
+
+export function registerDemoRoutes(
+  app: FastifyInstance,
+  simControlUrl: string | undefined,
+  defaultRobots = 10,
+): void {
   if (!simControlUrl) {
     app.get('/api/demo/simulator', async (_req, reply) => reply.code(404).send({ error: 'demo controls disabled' }));
     return;
@@ -20,12 +27,40 @@ export function registerDemoRoutes(app: FastifyInstance, simControlUrl: string |
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(3000),
     });
-    if (!res.ok) throw new Error(`simulator ${path}: HTTP ${res.status}`);
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(detail.error ?? `simulator ${path}: HTTP ${res.status}`);
+    }
     return (await res.json()) as Record<string, number>;
   };
-  const read = async (): Promise<SimulatorSettings> => {
-    const [battery, faults] = await Promise.all([call('/battery'), call('/faults')]);
-    return { batteryTimeScale: battery.batteryTimeScale!, dropRate: faults.dropRate!, latencyMs: faults.latencyMs! };
+  const read = async (): Promise<SimulatorSettings & { resetAt: number | null }> => {
+    const [fleet, battery, faults] = await Promise.all([call('/fleet'), call('/battery'), call('/faults')]);
+    return {
+      robotCount: fleet.robotCount!,
+      maxRobots: fleet.maxRobots!,
+      batteryTimeScale: battery.batteryTimeScale!,
+      dropRate: faults.dropRate!,
+      latencyMs: faults.latencyMs!,
+      resetAt,
+    };
+  };
+  let resetTimer: NodeJS.Timeout | null = null;
+  let resetAt: number | null = null;
+  const scheduleReset = (count: number) => {
+    if (resetTimer) clearTimeout(resetTimer);
+    resetTimer = null;
+    resetAt = null;
+    if (count <= defaultRobots) return;
+    resetAt = Date.now() + LARGE_FLEET_RESET_MS;
+    resetTimer = setTimeout(() => {
+      resetTimer = null;
+      resetAt = null;
+      call('/fleet', { robotCount: defaultRobots }).then(
+        () => app.log.info({ robotCount: defaultRobots }, 'demo fleet reset to default size'),
+        (err: Error) => app.log.error({ err }, 'demo fleet reset failed'),
+      );
+    }, LARGE_FLEET_RESET_MS);
+    resetTimer.unref();
   };
 
   app.get('/api/demo/simulator', async (_req, reply) => {
@@ -39,10 +74,16 @@ export function registerDemoRoutes(app: FastifyInstance, simControlUrl: string |
   app.post<{ Body: Partial<SimulatorSettings> }>('/api/demo/simulator', async (req, reply) => {
     const b = req.body ?? {};
     const inRange = (v: unknown, min: number, max: number) => typeof v === 'number' && v >= min && v <= max;
+    if (b.robotCount !== undefined && !(Number.isInteger(b.robotCount) && b.robotCount >= 1)) return reply.code(400).send({ error: 'robotCount must be a positive integer' });
     if (b.batteryTimeScale !== undefined && !inRange(b.batteryTimeScale, 0, 100)) return reply.code(400).send({ error: 'batteryTimeScale must be 0-100' });
     if (b.dropRate !== undefined && !inRange(b.dropRate, 0, 0.9)) return reply.code(400).send({ error: 'dropRate must be 0-0.9' });
     if (b.latencyMs !== undefined && !inRange(b.latencyMs, 0, 10_000)) return reply.code(400).send({ error: 'latencyMs must be 0-10000' });
     try {
+      if (b.robotCount !== undefined) {
+        // The simulator checks the upper bound (its MAX_ROBOTS) and answers 400 beyond it
+        await call('/fleet', { robotCount: b.robotCount });
+        scheduleReset(b.robotCount);
+      }
       if (b.batteryTimeScale !== undefined) await call('/battery', { batteryTimeScale: b.batteryTimeScale });
       const faults: Record<string, number> = {};
       if (b.dropRate !== undefined) faults.dropRate = b.dropRate;

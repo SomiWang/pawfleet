@@ -74,12 +74,14 @@ if (runApi) {
   app.get('/ws', { websocket: true }, (socket) => hub!.addClient(socket));
   registerCommandRoutes(app, { db, redis, hub });
   registerMissionRoutes(app, { db, issue: createIssuer(db, redis) });
-  registerDemoRoutes(app, config.simControlUrl);
+  registerDemoRoutes(app, config.simControlUrl, Number(process.env.DEMO_DEFAULT_ROBOTS ?? 10) || 10);
   registerRoutes(app, {
     db,
     hub,
     metrics: () => ({
       role: ROLE,
+      broker: config.mqtt.certFile ? 'iot-core' : 'mosquitto',
+      deployment: process.env.DEPLOYMENT ?? 'local',
       ingest: ingest?.metrics() ?? null,
       commands: dispatcher?.metrics() ?? null,
       ws: { clients: hub!.clientCount, ...hub!.stats },

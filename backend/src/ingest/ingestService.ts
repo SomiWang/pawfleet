@@ -46,6 +46,7 @@ export class IngestService {
     duplicateEvents: 0,
     configReported: 0,
     acks: 0,
+    removed: 0,
   };
   /** Wired up by index.ts; ingest hands acks to the dispatcher */
   dispatcher: CommandDispatcher | null = null;
@@ -114,6 +115,13 @@ export class IngestService {
     this.msgRate.add(1, now);
     const t = parseTopic(topic);
     if (!t) return;
+
+    // An empty message clears a retained one. A robot taken out of the fleet clears its own retained status:
+    // drop it from the live view (its history stays in the database)
+    if (payload.length === 0) {
+      if (t.kind === 'status' && !retained) await this.removeRobot(t.robotId);
+      return;
+    }
 
     let msg: unknown;
     try {
@@ -271,6 +279,14 @@ export class IngestService {
             AS u(ts, id, seq, x, y, heading, battery, speed, state, mission, recv)`,
       [cols.ts, cols.id, cols.seq, cols.x, cols.y, cols.heading, cols.battery, cols.speed, cols.state, cols.mission, cols.recv],
     );
+  }
+
+  private async removeRobot(id: string): Promise<void> {
+    this.live.delete(id);
+    this.dirty.delete(id);
+    this.counters.removed++;
+    await this.redis.multi().hdel(REDIS_KEYS.state, id).publish(REDIS_KEYS.removedChannel, JSON.stringify([id])).exec();
+    await this.db.query('UPDATE robots SET online = false WHERE id = $1', [id]);
   }
 
   /** Batch-write changed state to Redis and broadcast it to the WebSocket hubs of every API instance */

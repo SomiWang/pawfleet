@@ -19,6 +19,10 @@ many concurrent connections, reliable command delivery, reconnects after disconn
 
 ## Architecture
 
+The web app has an **Architecture** page (top bar, or `/#architecture`) with this diagram drawn live: which broker is in use, messages per second, robot-to-cloud latency and command round trip, read from `/api/metrics` every 2 s.
+
+![Architecture page](docs/images/architecture.png)
+
 ```
  ┌──────────────┐  MQTT (QoS0 telemetry / QoS1 events,      ┌──────────────┐
  │ Robot dogs×N │       commands, acks)                      │  MQTT broker │
@@ -109,7 +113,7 @@ Open http://localhost:5173 to watch the robots patrol the floor plan. You can al
 | `DELETE /api/missions/:id` | Delete a route |
 | `POST /api/missions/:id/assign` | `{"robotIds":[…]}`: one tracked `start_mission` command per robot plus a mission run each |
 | `GET /api/missions/:id/runs` | Latest run per robot: pending → running → completed / aborted, or failed if the robot refused |
-| `GET` / `POST /api/demo/simulator` | Demo only (needs `SIM_CONTROL_URL`): battery time scale, packet loss, latency, proxied to the simulator control API |
+| `GET` / `POST /api/demo/simulator` | Demo only (needs `SIM_CONTROL_URL`): fleet size, battery time scale, packet loss, latency, proxied to the simulator control API. A fleet above 10 robots shrinks back after 15 minutes |
 | `GET` / `PUT /api/robots/:id/config` | Config desired / reported and sync state; PUT takes only the fields to change |
 | `GET /api/metrics` | Messages per second, end-to-end latency p50/p95/p99, batch writer state, dispatcher stats, WebSocket push stats |
 | `WS /ws` | Sends a snapshot on connect, then deltas, events, command status and config changes; send `{"type":"subscribe","robots":["dog-001"]}` to receive only some robots |
@@ -156,6 +160,7 @@ The simulator serves a control API on `localhost:8090`:
 curl -XPOST localhost:8090/faults -d '{"dropRate":0.2,"latencyMs":300}'   # 20% packet loss + up to 300 ms latency
 curl -XPOST localhost:8090/faults -d '{"disconnectRatePerMin":0.05}'      # each robot has a 5% chance per minute of a sudden disconnect
 curl -XPOST localhost:8090/disconnect -d '{"count":3}'                    # drop 3 robots now (triggers the Last Will)
+curl -XPOST localhost:8090/fleet -d '{"robotCount":1000}'                 # grow to 1000 robots live (about 50 new connections a second)
 curl -XPOST localhost:8090/battery -d '{"batteryTimeScale":10}'          # batteries drain and charge 10x faster (watch auto-return)
 curl localhost:8090/stats
 docker compose restart mosquitto                                          # restart the broker and watch the fleet reconnect
@@ -203,6 +208,20 @@ Step 2 (backend and frontend) measurements:
 | 3 robots disconnect suddenly | The database records the `lwt` offline and the reconnect; retained snapshots are not mistaken for connect/disconnect history when the backend restarts |
 
 These are single runs on a dev machine (local Docker). Proper load testing (ramping up to find the limit, bottleneck analysis) is step 6.
+
+## Scaling the fleet live
+
+The demo bar under the map switches the simulated fleet between 10, 100, 500 and 1000 robots while everything runs. Every robot is its own MQTT connection
+with its own Last Will, publishing telemetry once a second. Robots removed when the fleet shrinks go offline gracefully and clear their retained status,
+and the backend drops them from the live view (their history stays). Measured with `/api/metrics` about 45 s after each change:
+
+| Robots | Where | MQTT messages / s | Robot → cloud latency p50 / p99 | Rows dropped |
+|---|---|---|---|---|
+| 100 | dev machine (4 vCPU, local Docker) | 100 | 1 / 6 ms | 0 |
+| 500 | dev machine | 496 | 3 / 7 ms | 0 |
+| 1000 | dev machine | 1000 | 10 / 18 ms | 0 |
+
+![1000 robots on the map](docs/images/fleet-1000.png)
 
 ## Design highlights (summary; details in `docs/protocol.md`)
 

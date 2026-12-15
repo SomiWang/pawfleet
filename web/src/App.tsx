@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FleetMap, missionRoute } from './components/FleetMap.tsx';
 import { StatsBar } from './components/StatsBar.tsx';
 import { RobotList } from './components/RobotList.tsx';
@@ -7,11 +7,27 @@ import { EventFeed } from './components/EventFeed.tsx';
 import { FleetActions } from './components/FleetActions.tsx';
 import { MissionPanel, type Draft } from './components/MissionPanel.tsx';
 import { DemoControls } from './components/DemoControls.tsx';
+import { Architecture } from './components/Architecture.tsx';
 import { useMissions } from './useMissions.ts';
 import { useFleet, useNow } from './useFleet.ts';
 import { displayState, type DisplayState } from './stateStyle.ts';
 
+type View = 'fleet' | 'architecture';
+const viewFromHash = (): View => (location.hash === '#architecture' ? 'architecture' : 'fleet');
+
+/** Top-level page, kept in the URL hash so #architecture can be linked directly */
+function useView(): View {
+  const [view, setView] = useState<View>(viewFromHash);
+  useEffect(() => {
+    const on = () => setView(viewFromHash());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return view;
+}
+
 export function App() {
+  const view = useView();
   const fleet = useFleet();
   const now = useNow(1000);
   const serverNow = now + fleet.clockOffset;
@@ -53,6 +69,14 @@ export function App() {
         <h1>
           PawFleet <span className="muted">· {fleet.site?.site.name ?? 'Loading'}</span>
         </h1>
+        <nav className="views">
+          <a href="#fleet" aria-current={view === 'fleet' ? 'page' : undefined}>
+            Fleet
+          </a>
+          <a href="#architecture" aria-current={view === 'architecture' ? 'page' : undefined}>
+            Architecture
+          </a>
+        </nav>
         <div className="topbar-right">
           <FleetActions upsertCommands={fleet.upsertCommands} />
           <span className={`conn conn-${fleet.conn}`} role="status">
@@ -61,6 +85,12 @@ export function App() {
         </div>
       </header>
 
+      {view === 'architecture' ? (
+        <main className="arch-page">
+          <Architecture />
+        </main>
+      ) : (
+      <>
       <StatsBar robots={robots} serverNow={serverNow} filter={filter} onFilter={setFilter} />
 
       <main className="layout">
@@ -155,6 +185,8 @@ export function App() {
           )}
         </aside>
       </main>
+      </>
+      )}
     </div>
   );
 }

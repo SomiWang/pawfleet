@@ -2,6 +2,7 @@ import { RobotAgent, newStats } from './agent.ts';
 import { startControlServer } from './control.ts';
 import { Faults } from './faults.ts';
 import { ROUTES, dockFor } from '@pawfleet/protocol/site';
+import type { Point } from '@pawfleet/protocol';
 import { loadRootEnv } from './env.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -55,16 +56,39 @@ const stats = newStats();
 let batteryTimeScale = num('BATTERY_TIME_SCALE', 1);
 
 const agents: RobotAgent[] = [];
-for (let i = 0; i < ROBOT_COUNT; i++) {
+/** Upper bound for live resizing; with IoT Core it is the number of robot certificates Terraform created */
+const MAX_ROBOTS = num('MAX_ROBOTS', CERT_DIR ? ROBOT_COUNT : 1000);
+
+/**
+ * Where robot i starts: spread along its patrol loop by the golden ratio, so even 1000 robots on five routes
+ * do not stack on the same spot. Returns the position and the waypoint it should head for next.
+ */
+function spawnPoint(w: Point[], i: number): { pos: Point; next: number } {
+  const legs = w.map((a, k) => ({ a, b: w[(k + 1) % w.length]! }));
+  const lens = legs.map(({ a, b }) => Math.hypot(b.x - a.x, b.y - a.y));
+  let d = ((i * 0.618034) % 1) * lens.reduce((x, y) => x + y, 0);
+  for (let k = 0; k < legs.length; k++) {
+    if (d <= lens[k]! || k === legs.length - 1) {
+      const f = lens[k]! > 0 ? Math.min(1, d / lens[k]!) : 0;
+      const { a, b } = legs[k]!;
+      return { pos: { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }, next: (k + 1) % w.length };
+    }
+    d -= lens[k]!;
+  }
+  return { pos: w[0]!, next: 0 };
+}
+
+function createAgent(i: number): RobotAgent {
   const id = `${ID_PREFIX}-${String(i + ID_OFFSET).padStart(3, '0')}`;
   const dock = dockFor(i);
   const route = ROUTES[i % ROUTES.length]!;
+  const place = spawnPoint(route.waypoints, i);
   const agent = new RobotAgent(
     {
       id,
       dock,
       // Stagger start points and battery levels so robots do not bunch up on screen or run flat at the same time
-      start: route.waypoints[i % route.waypoints.length],
+      start: place.pos,
       battery: 40 + ((i * 37) % 60),
       batteryTimeScale,
       fallRatePerHour: num('FALL_RATE_PER_HOUR', 0.5),
@@ -82,14 +106,48 @@ for (let i = 0; i < ROBOT_COUNT; i++) {
     },
   );
   if (AUTO_PATROL) {
-    agent.robot.startMission({ id: `auto-${route.id}`, waypoints: route.waypoints, loop: true }, Date.now());
+    agent.robot.startMission({ id: `auto-${route.id}`, waypoints: route.waypoints, loop: true }, Date.now(), place.next);
   }
-  agents.push(agent);
+  return agent;
 }
+
+/** Connections are spread out (about 50 per second) so a big jump does not hit the broker all at once */
+const CONNECT_EVERY_MS = 20;
+let pendingStarts: NodeJS.Timeout[] = [];
+
+/**
+ * Grow or shrink the fleet while running (demo control API). New robots get the next ids;
+ * removed robots are taken from the end and decommissioned (they disappear from the cloud's live view).
+ */
+async function setFleetSize(target: number): Promise<number> {
+  const n = Math.max(0, Math.min(MAX_ROBOTS, Math.floor(target)));
+  if (n > agents.length) {
+    const from = agents.length;
+    for (let i = from; i < n; i++) {
+      const a = createAgent(i);
+      agents.push(a);
+      pendingStarts.push(setTimeout(() => a.start(), (i - from) * CONNECT_EVERY_MS));
+    }
+    log(`fleet grown ${from} → ${n}`);
+  } else if (n < agents.length) {
+    const removed = agents.splice(n);
+    pendingStarts.forEach(clearTimeout);
+    pendingStarts = [];
+    // Robots still waiting for their staggered start never connected; start the ones that are still in the fleet now
+    for (const a of agents) if (!a.started) a.start();
+    for (let i = 0; i < removed.length; i += 50) {
+      await Promise.all(removed.slice(i, i + 50).map((a) => a.decommission()));
+    }
+    log(`fleet shrunk to ${n} (removed ${removed.length})`);
+  }
+  return agents.length;
+}
+
+for (let i = 0; i < ROBOT_COUNT; i++) agents.push(createAgent(i));
 
 log(`starting ${ROBOT_COUNT} robots → ${MQTT_URL} (spread ${STARTUP_SPREAD_MS} ms)`);
 agents.forEach((a, i) => {
-  setTimeout(() => a.start(), ROBOT_COUNT > 1 ? (STARTUP_SPREAD_MS * i) / (ROBOT_COUNT - 1) : 0);
+  pendingStarts.push(setTimeout(() => a.start(), ROBOT_COUNT > 1 ? (STARTUP_SPREAD_MS * i) / (ROBOT_COUNT - 1) : 0));
 });
 
 let last = Date.now();
@@ -137,6 +195,7 @@ const control = startControlServer(CONTROL_PORT, CONTROL_HOST, {
     log(`forced disconnect: ${picked.map((a) => a.id).join(', ')}`);
     return picked.length;
   },
+  fleet: { get: () => ({ robotCount: agents.length, maxRobots: MAX_ROBOTS }), set: setFleetSize },
   battery: {
     get: () => batteryTimeScale,
     set: (m) => {

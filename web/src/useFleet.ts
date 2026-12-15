@@ -125,6 +125,12 @@ export function useFleet(): FleetData {
           upsertCommands([msg.command]);
         } else if (msg.type === 'config') {
           upsertConfig(msg.config);
+        } else if (msg.type === 'removed') {
+          setLive((prev) => {
+            const next = new Map(prev);
+            msg.robotIds.forEach((id) => next.delete(id));
+            return next;
+          });
         }
       };
       ws.onclose = () => {

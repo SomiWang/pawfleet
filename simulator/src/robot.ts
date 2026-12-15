@@ -446,9 +446,10 @@ export class RobotModel {
 
   // ─── Other ──────────────────────────────────────────
 
-  startMission(m: Mission, now: number): void {
+  /** Start a mission locally (auto patrol at boot); startIndex is the waypoint to head for first */
+  startMission(m: Mission, now: number, startIndex = 0): void {
     this.mission = m;
-    this.waypointIndex = 0;
+    this.waypointIndex = Math.min(Math.max(0, startIndex), m.waypoints.length - 1);
     this.state = 'patrolling';
     this.emit('mission_started', 'info', now, { missionId: m.id });
   }

@@ -273,3 +273,42 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .demo-controls .seg button + button { border-left: 1px solid var(--line); }
 .demo-controls .seg button[aria-pressed='true'] { background: var(--accent); color: #fff; }
 .map-footer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+/* ── Top-level views and architecture page ── */
+.views { display: flex; gap: 4px; margin-right: auto; margin-left: 18px; }
+.views a { padding: 5px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; }
+.views a:hover { background: var(--bg); color: var(--text); }
+.views a[aria-current='page'] { background: #e9f0fe; color: var(--accent); }
+.arch-page { flex: 1; overflow-y: auto; padding: 12px; }
+.arch { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.arch-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.arch-stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.arch-stat span { font-size: 12px; color: var(--muted); }
+.arch-stat strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.arch-figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+.arch-figure svg { width: 100%; height: auto; display: block; }
+.arch-frame { fill: #f7f9fc; stroke: #9aa3b0; stroke-dasharray: 6 4; }
+.arch-frame-label { font-size: 14px; font-weight: 700; fill: var(--text); }
+.arch-note { font-size: 11.5px; fill: var(--muted); }
+.arch-box rect { stroke-width: 1.5; }
+.arch-robot rect { fill: #fff; stroke: #7a8699; }
+.arch-broker rect { fill: #fff7e6; stroke: #d69e2e; }
+.arch-backend rect { fill: #e9f0fe; stroke: var(--accent); }
+.arch-store rect { fill: #e6f6ec; stroke: #1f9d55; }
+.arch-edge rect { fill: #f3eefe; stroke: #7c4dff; }
+.arch-title { font-size: 14px; font-weight: 700; fill: var(--text); }
+.arch-body { font-size: 11.5px; fill: #3c4656; }
+.arch-small { font-size: 10.5px; fill: var(--muted); }
+.arch-on { font-weight: 700; fill: #1f7a45; }
+.arch-dim { fill: #9aa3b0; }
+.arch-arrow { fill: none; stroke: #5b6576; stroke-width: 1.6; }
+.arch-arrowhead { fill: #5b6576; }
+.arch-label { font-size: 11px; fill: #5b6576; font-weight: 600; }
+.arch-legend text { font-size: 11.5px; fill: #3c4656; }
+.arch-legend .arch-legend-title { font-weight: 700; fill: var(--text); }
+.arch-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.arch-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.arch-card h3 { margin: 0 0 6px; font-size: 14px; }
+.arch-card p { margin: 0; font-size: 13px; line-height: 1.55; color: #3c4656; }
+.arch-card code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4px; }
+@media (max-width: 900px) { .views { margin-left: 0; } }

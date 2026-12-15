@@ -8,6 +8,8 @@ import type { Stats } from './agent.ts';
  *   POST /faults  {"dropRate":0.2}    update (partial fields are fine)
  *   GET  /stats                       connection and message stats
  *   POST /disconnect {"count":10}     drop N robots immediately
+ *   GET  /fleet                       {"robotCount","maxRobots"}
+ *   POST /fleet {"robotCount":500}    grow or shrink the simulated fleet live
  *   GET  /battery                     current battery time scale
  *   POST /battery {"batteryTimeScale":10}  drain and charge batteries faster (all robots) to show auto-return
  */
@@ -18,6 +20,7 @@ export function startControlServer(
     faults: Faults;
     stats: () => Stats & { robots: number; connected: number; commands: Record<string, number> };
     disconnect: (count: number) => number;
+    fleet: { get: () => { robotCount: number; maxRobots: number }; set: (count: number) => Promise<number> };
     battery: { get: () => number; set: (multiplier: number) => number };
     log: (msg: string) => void;
   },
@@ -35,6 +38,15 @@ export function startControlServer(
         const next = deps.faults.update(patch);
         deps.log(`faults updated: ${JSON.stringify(next)}`);
         return send(200, next);
+      }
+      if (req.method === 'GET' && req.url === '/fleet') return send(200, deps.fleet.get());
+      if (req.method === 'POST' && req.url === '/fleet') {
+        const body = (await readJson(req)) as { robotCount?: unknown };
+        const n = Number(body.robotCount);
+        const max = deps.fleet.get().maxRobots;
+        if (!Number.isInteger(n) || n < 1 || n > max) return send(400, { error: `robotCount must be 1-${max}` });
+        await deps.fleet.set(n);
+        return send(200, deps.fleet.get());
       }
       if (req.method === 'GET' && req.url === '/battery') return send(200, { batteryTimeScale: deps.battery.get() });
       if (req.method === 'POST' && req.url === '/battery') {

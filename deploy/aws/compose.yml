@@ -40,6 +40,7 @@ services:
       POSTGRES_HOST: db
       REDIS_URL: redis://redis:6379
       INSTANCE_ID: aws-1
+      DEPLOYMENT: aws-ec2   # shown on the Architecture page
       SIM_CONTROL_URL: http://simulator:8090   # demo controls in the web UI (battery speed, packet loss)
     depends_on:
       db:

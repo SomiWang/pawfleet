@@ -100,6 +100,9 @@ export interface AssignMissionResponse {
 
 /** Demo-only simulator knobs, proxied by the backend to the simulator control API */
 export interface SimulatorSettings {
+  /** Simulated robots currently running, and the most this deployment allows */
+  robotCount: number;
+  maxRobots: number;
   batteryTimeScale: number;
   dropRate: number;
   latencyMs: number;
@@ -131,6 +134,8 @@ export type ServerMessage =
   | { type: 'event'; event: RobotEvent }
   | { type: 'command'; command: CommandView }
   | { type: 'config'; config: ConfigView }
+  /** Robots taken out of the fleet (e.g. a simulated fleet scaled down) */
+  | { type: 'removed'; robotIds: string[] }
   | { type: 'pong'; t: number };
 
 /** Browser -> server */

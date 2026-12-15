@@ -41,6 +41,7 @@ export class WsHub {
       REDIS_KEYS.eventsChannel,
       REDIS_KEYS.commandsChannel,
       REDIS_KEYS.configChannel,
+      REDIS_KEYS.removedChannel,
     );
     const saved = await this.redis.hgetall(REDIS_KEYS.state);
     for (const json of Object.values(saved)) this.merge(JSON.parse(json) as RobotLive);
@@ -64,6 +65,12 @@ export class WsHub {
       const command = JSON.parse(message) as CommandView;
       const out = JSON.stringify({ type: 'command', command } satisfies ServerMessage);
       for (const c of this.clients) if (!c.filter || c.filter.has(command.robotId)) this.send(c, out);
+    } else if (channel === REDIS_KEYS.removedChannel) {
+      const ids = (JSON.parse(message) as string[]).filter((id) => this.state.delete(id));
+      if (ids.length === 0) return;
+      for (const c of this.clients) ids.forEach((id) => c.pending.delete(id));
+      const out = JSON.stringify({ type: 'removed', robotIds: ids } satisfies ServerMessage);
+      for (const c of this.clients) this.send(c, out);
     } else if (channel === REDIS_KEYS.configChannel) {
       const config = JSON.parse(message) as ConfigView;
       const out = JSON.stringify({ type: 'config', config } satisfies ServerMessage);
