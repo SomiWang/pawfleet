@@ -34,6 +34,30 @@ function useMetrics(): Metrics | null {
   return m;
 }
 
+const REPO = 'https://github.com/SomiWang/pawfleet';
+/** Link to a folder (tree) or file (blob) on the main branch */
+const FILES_WITHOUT_EXTENSION = new Set(['acl', 'Caddyfile']);
+const src = (path: string) => {
+  const last = path.split('/').pop()!;
+  const isFile = last.includes('.') || FILES_WITHOUT_EXTENSION.has(last);
+  return `${REPO}/${isFile ? 'blob' : 'tree'}/main/${path}`;
+};
+
+/** Each part of the diagram: the language it is written in and where its code lives */
+const SOURCES: Array<{ part: string; lang: string; links: Array<[string, string]> }> = [
+  { part: 'Robot dogs (simulator)', lang: 'TypeScript · Node.js', links: [['simulator/src', 'simulator/src'], ['robot model', 'simulator/src/robot.ts'], ['MQTT agent', 'simulator/src/agent.ts']] },
+  { part: 'Shared protocol & site model', lang: 'TypeScript · JSON Schema', links: [['packages/protocol', 'packages/protocol/src'], ['A* path planning', 'packages/protocol/src/nav.ts'], ['message schemas', 'docs/schemas']] },
+  { part: 'Mosquitto broker', lang: 'Mosquitto conf · ACL', links: [['mosquitto.conf', 'infra/mosquitto/mosquitto.conf'], ['acl', 'infra/mosquitto/acl'], ['password file script (sh)', 'infra/mosquitto/gen-passwd.sh']] },
+  { part: 'AWS IoT Core (option)', lang: 'Terraform (HCL)', links: [['iot.tf', 'infra/terraform/iot.tf']] },
+  { part: 'Backend · ingest', lang: 'TypeScript · Node.js', links: [['backend/src/ingest', 'backend/src/ingest'], ['command dispatcher', 'backend/src/commands/dispatcher.ts']] },
+  { part: 'Backend · api', lang: 'TypeScript · Fastify', links: [['REST routes', 'backend/src/api'], ['WebSocket hub', 'backend/src/ws/hub.ts']] },
+  { part: 'Redis', lang: 'TypeScript (ioredis)', links: [['key names', 'backend/src/lib/redisKeys.ts']] },
+  { part: 'PostgreSQL + TimescaleDB', lang: 'SQL', links: [['db/migrations', 'db/migrations']] },
+  { part: 'Caddy', lang: 'Caddyfile · sh', links: [['Caddyfile', 'deploy/aws/Caddyfile'], ['entrypoint', 'deploy/aws/caddy-entrypoint.sh']] },
+  { part: 'Browser app', lang: 'TypeScript · React (TSX) · CSS', links: [['web/src', 'web/src'], ['fleet map', 'web/src/components/FleetMap.tsx'], ['this page', 'web/src/components/Architecture.tsx']] },
+  { part: 'AWS infrastructure & deploy', lang: 'Terraform (HCL) · YAML · sh', links: [['infra/terraform', 'infra/terraform'], ['docker compose', 'deploy/aws/compose.yml'], ['deploy.sh', 'deploy/aws/deploy.sh']] },
+];
+
 const fmt = (n: number | undefined) => (n == null ? '—' : n.toLocaleString('en-US'));
 
 /**
@@ -71,6 +95,9 @@ export function Architecture() {
           <text x={208} y={42} className="arch-frame-label">
             AWS ap-northeast-1 (Tokyo) · one EC2 t4g.small running docker compose
           </text>
+          <a href={src('infra/terraform')} target="_blank" rel="noopener noreferrer" className="arch-lang-link">
+            <text x={975} y={42} textAnchor="end" className="arch-lang">Terraform (HCL) ↗</text>
+          </a>
           <text x={208} y={62} className="arch-note">
             Terraform: EC2 + Elastic IP, security group 80/443 only (no SSH, admin through SSM), IAM role,
           </text>
@@ -78,20 +105,20 @@ export function Architecture() {
             secrets in SSM Parameter Store, budget alert; IoT Core things and certificates when that broker is chosen
           </text>
 
-          <Box x={10} y={180} w={150} h={120} title="Robot dogs × N" tone="robot">
+          <Box x={10} y={180} w={150} h={120} title="Robot dogs × N" tone="robot" lang="TypeScript" href={src('simulator/src')}>
             <tspan x={85} dy={22}>simulated fleet,</tspan>
             <tspan x={85} dy={16}>one MQTT connection</tspan>
             <tspan x={85} dy={16}>each; dedup by id</tspan>
           </Box>
 
-          <Box x={215} y={170} w={190} h={150} title="MQTT 5 broker" tone="broker">
+          <Box x={215} y={170} w={190} h={150} title="MQTT 5 broker" tone="broker" lang="Mosquitto conf · ACL" href={src('infra/mosquitto')}>
             <tspan x={310} dy={26} className={iot ? 'arch-dim' : 'arch-on'}>{iot ? '○' : '●'} Mosquitto (on EC2)</tspan>
             <tspan x={310} dy={16} className="arch-small">password + ACL per clientId</tspan>
             <tspan x={310} dy={26} className={iot ? 'arch-on' : 'arch-dim'}>{iot ? '●' : '○'} AWS IoT Core</tspan>
             <tspan x={310} dy={16} className="arch-small">X.509 certificate per robot</tspan>
           </Box>
 
-          <Box x={455} y={100} w={230} h={150} title="backend · ingest role" tone="backend">
+          <Box x={455} y={100} w={230} h={150} title="backend · ingest role" tone="backend" lang="TypeScript · Node.js" href={src('backend/src/ingest')}>
             <tspan x={570} dy={24}>validate each message (schema)</tspan>
             <tspan x={570} dy={17}>batch writes: 500 ms / 1000 rows</tspan>
             <tspan x={570} dy={17}>latest state → Redis every 250 ms</tspan>
@@ -101,28 +128,28 @@ export function Architecture() {
           <text x={570} y={300} className="arch-note" textAnchor="middle">
             one codebase: ROLE = ingest | api | all
           </text>
-          <Box x={455} y={350} w={230} h={130} title="backend · api role" tone="backend">
+          <Box x={455} y={350} w={230} h={130} title="backend · api role" tone="backend" lang="TypeScript · Fastify" href={src('backend/src/api')}>
             <tspan x={570} dy={24}>REST (Fastify): commands,</tspan>
             <tspan x={570} dy={17}>config, missions, history</tspan>
             <tspan x={570} dy={17}>WebSocket: changed robots</tspan>
             <tspan x={570} dy={17}>only, merged every 500 ms</tspan>
           </Box>
 
-          <Box x={735} y={100} w={230} h={90} title="Redis" tone="store">
+          <Box x={735} y={100} w={230} h={90} title="Redis" tone="store" lang="ioredis (TypeScript)" href={src('backend/src/lib/redisKeys.ts')}>
             <tspan x={850} dy={24}>live state per robot</tspan>
             <tspan x={850} dy={17}>pub/sub: state, events, commands</tspan>
           </Box>
-          <Box x={735} y={220} w={230} h={110} title="PostgreSQL + TimescaleDB" tone="store">
+          <Box x={735} y={220} w={230} h={110} title="PostgreSQL + TimescaleDB" tone="store" lang="SQL" href={src('db/migrations')}>
             <tspan x={850} dy={24}>telemetry hypertable</tspan>
             <tspan x={850} dy={17}>compressed at 7 d, kept 90 d</tspan>
             <tspan x={850} dy={17}>commands · missions · audit log</tspan>
           </Box>
-          <Box x={735} y={380} w={230} h={80} title="Caddy" tone="edge">
+          <Box x={735} y={380} w={230} h={92} title="Caddy" tone="edge" lang="Caddyfile" href={src('deploy/aws/Caddyfile')}>
             <tspan x={850} dy={24}>automatic HTTPS, basic auth</tspan>
             <tspan x={850} dy={17}>serves the web app</tspan>
           </Box>
 
-          <Box x={1030} y={370} w={160} h={100} title="Browser" tone="robot">
+          <Box x={1030} y={370} w={160} h={100} title="Browser" tone="robot" lang="React · TSX" href={src('web/src')}>
             <tspan x={1110} dy={22}>React + SVG map</tspan>
             <tspan x={1110} dy={16}>phone or desktop</tspan>
           </Box>
@@ -160,7 +187,33 @@ export function Architecture() {
             <text y={56}>expired commands are refused, except e-stop</text>
           </g>
         </svg>
+        <figcaption className="arch-caption">Click a box to open its code on GitHub; the tag at the bottom of each box is its language.</figcaption>
       </figure>
+
+      <section className="arch-sources" aria-label="Source code">
+        <h3>Source code by component</h3>
+        <table>
+          <thead>
+            <tr><th>Component</th><th>Language</th><th>Code</th></tr>
+          </thead>
+          <tbody>
+            {SOURCES.map((r) => (
+              <tr key={r.part}>
+                <td>{r.part}</td>
+                <td><span className="lang-tag">{r.lang}</span></td>
+                <td>
+                  {r.links.map(([label, path], i) => (
+                    <span key={path}>
+                      {i > 0 && ' · '}
+                      <a href={src(path)} target="_blank" rel="noopener noreferrer">{label}</a>
+                    </span>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
 
       <section className="arch-cards">
         <Card title="1 · Telemetry path">
@@ -189,11 +242,13 @@ export function Architecture() {
 }
 
 function Box({
-  x, y, w, h, title, tone, children,
+  x, y, w, h, title, tone, lang, href, children,
 }: {
-  x: number; y: number; w: number; h: number; title: string; tone: string; children: ReactNode;
+  x: number; y: number; w: number; h: number; title: string; tone: string; lang: string; href: string; children: ReactNode;
 }) {
   return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="arch-box-link">
+    <title>{`${title}: open the code on GitHub`}</title>
     <g className={`arch-box arch-${tone}`}>
       <rect x={x} y={y} width={w} height={h} rx={10} />
       <text x={x + w / 2} y={y + 22} className="arch-title" textAnchor="middle">
@@ -202,7 +257,11 @@ function Box({
       <text x={x + w / 2} y={y + 22} className="arch-body" textAnchor="middle">
         {children}
       </text>
+      <text x={x + w / 2} y={y + h - 9} className="arch-lang" textAnchor="middle">
+        {lang} ↗
+      </text>
     </g>
+    </a>
   );
 }
 
