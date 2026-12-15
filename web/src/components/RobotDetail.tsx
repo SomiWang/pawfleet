@@ -59,7 +59,7 @@ export function RobotDetail({
         <dt>Speed</dt>
         <dd>{robot.speed.toFixed(2)} m/s</dd>
         <dt>Position</dt>
-        <dd>{robot.pos ? `(${robot.pos.x.toFixed(1)}, ${robot.pos.y.toFixed(1)}) m, heading ${Math.round(robot.heading)}°` : '—'}</dd>
+        <dd>{robot.pos ? `${robot.floor ?? 1}F (${robot.pos.x.toFixed(1)}, ${robot.pos.y.toFixed(1)}) m, heading ${Math.round(robot.heading)}°` : '—'}</dd>
         <dt>Mission</dt>
         <dd>
           {robot.missionId

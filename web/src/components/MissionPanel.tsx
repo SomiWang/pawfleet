@@ -6,6 +6,7 @@ import { STATE_LABEL, displayState } from '../stateStyle.ts';
 
 export interface Draft {
   name: string;
+  floor: number;
   loop: boolean;
   waypoints: Point[];
 }
@@ -21,16 +22,12 @@ interface Props {
   setOpenId: (id: string | null) => void;
   draft: Draft | null;
   setDraft: (d: Draft | null) => void;
+  /** Floor shown on the map; a new route starts there */
+  floor: number;
+  floorName: (id: number) => string;
   onSelectRobot: (id: string) => void;
 }
 
-/** Route length in meters (closing leg included for loops) */
-function routeLength(w: Point[], loop: boolean): number {
-  let d = 0;
-  for (let i = 1; i < w.length; i++) d += Math.hypot(w[i]!.x - w[i - 1]!.x, w[i]!.y - w[i - 1]!.y);
-  if (loop && w.length > 2) d += Math.hypot(w[0]!.x - w.at(-1)!.x, w[0]!.y - w.at(-1)!.y);
-  return d;
-}
 
 /**
  * Missions tab: plan a patrol route on the map, save it, assign it to one or more robots and follow progress.
@@ -41,13 +38,13 @@ export function MissionPanel(props: Props) {
   return (
     <div className="mission-panel">
       {draft ? (
-        <Planner draft={draft} setDraft={setDraft} reload={props.reload} onSaved={props.setOpenId} />
+        <Planner draft={draft} setDraft={setDraft} reload={props.reload} onSaved={props.setOpenId} floorName={props.floorName} />
       ) : (
         <button
           className="btn btn-primary"
           onClick={() => {
             props.setOpenId(null);
-            setDraft({ name: '', loop: true, waypoints: [] });
+            setDraft({ name: '', loop: true, waypoints: [], floor: props.floor });
           }}
         >
           + Plan a new route on the map
@@ -66,7 +63,9 @@ function Planner({
   setDraft,
   reload,
   onSaved,
+  floorName,
 }: {
+  floorName: (id: number) => string;
   draft: Draft;
   setDraft: (d: Draft | null) => void;
   reload: () => Promise<void>;
@@ -81,7 +80,7 @@ function Planner({
     setSaving(true);
     setError(null);
     try {
-      const m = await api.createMission({ name: draft.name.trim(), waypoints: draft.waypoints, loop: draft.loop });
+      const m = await api.createMission({ name: draft.name.trim(), floor: draft.floor, waypoints: draft.waypoints, loop: draft.loop });
       await reload();
       setDraft(null);
       onSaved(m.id);
@@ -94,9 +93,10 @@ function Planner({
 
   return (
     <section className="planner" aria-label="Route planner">
-      <strong>New patrol route</strong>
+      <strong>New patrol route on {floorName(draft.floor)}</strong>
       <span className="muted small">
-        Click the map to add waypoints (snapped to 0.5 m). The robot visits them in order.
+        Click the map to add waypoints (snapped to 0.5 m). Robots visit them in order and plan their own way around
+        walls and racks; robots on another floor take the elevator. Switch floors below the map before the first point.
       </span>
       <input
         type="text"
@@ -114,7 +114,7 @@ function Planner({
       </div>
       <div className="row">
         <span>
-          {n} / {MISSION_MAX_WAYPOINTS} waypoints · {routeLength(draft.waypoints, draft.loop).toFixed(0)} m
+          {n} / {MISSION_MAX_WAYPOINTS} waypoints
         </span>
         <button className="btn small" disabled={n === 0} onClick={() => setDraft({ ...draft, waypoints: draft.waypoints.slice(0, -1) })}>
           Undo
@@ -146,6 +146,7 @@ function MissionCard({
   setOpenId,
   reload,
   onSelectRobot,
+  floorName,
 }: Props & { mission: MissionView; open: boolean }) {
   const runningOn = useMemo(
     () => [...live.values()].filter((r) => r.online && r.missionId === mission.id).sort((a, b) => a.id.localeCompare(b.id)),
@@ -159,7 +160,7 @@ function MissionCard({
       <button className="mission-card-head" onClick={() => setOpenId(open ? null : mission.id)} aria-expanded={open}>
         <strong>{mission.name}</strong>
         <span className="muted">
-          {n} pts · {routeLength(mission.waypoints, mission.loop).toFixed(0)} m{mission.loop ? ' · loop' : ''}
+          {floorName(mission.floor)} · {n} pts{mission.loop ? ' · loop' : ''}
           {runningOn.length > 0 ? ` · ${runningOn.length} running` : ''}
         </span>
       </button>

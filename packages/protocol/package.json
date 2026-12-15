@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./site": "./src/site.ts",
-    "./api": "./src/api.ts"
+    "./api": "./src/api.ts",
+    "./nav": "./src/nav.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

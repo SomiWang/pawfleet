@@ -30,6 +30,11 @@ type Log = { info: (o: object | string, m?: string) => void; warn: (o: object | 
 export class IngestService {
   readonly writer: TelemetryWriter;
   private readonly live = new Map<string, RobotLive>();
+  /**
+   * Robots taken out of the fleet. Late messages (e.g. telemetry held up by network latency) must not bring them
+   * back as a ghost that later turns "offline"; only a fresh online status does.
+   */
+  private readonly removed = new Set<string>();
   private readonly dirty = new Set<string>();
   private readonly knownRobots = new Set<string>();
   private readonly registering = new Map<string, Promise<void>>();
@@ -141,6 +146,10 @@ export class IngestService {
         if (!isTelemetry(msg)) return void this.counters.invalid++;
         this.counters.telemetry++;
         this.latency.add(Math.max(0, now - msg.ts));
+        if (this.removed.has(t.robotId)) {
+          this.writer.push({ t: msg, receivedAt: now });
+          return;
+        }
         const live = this.liveOf(t.robotId, now);
         if (!applyTelemetry(live, msg, now)) {
           this.counters.staleTelemetry++;
@@ -155,6 +164,10 @@ export class IngestService {
         if (payload.length === 0) return; // empty message that clears a retained one
         if (!isStatus(msg)) return void this.counters.invalid++;
         this.counters.status++;
+        if (this.removed.has(t.robotId)) {
+          if (!msg.online || retained) return;
+          this.removed.delete(t.robotId); // back in the fleet
+        }
         await this.ensureRobot(t.robotId, msg.model, msg.firmware);
         applyStatus(this.liveOf(t.robotId, now), msg, now);
         this.dirty.add(t.robotId);
@@ -256,7 +269,7 @@ export class IngestService {
     const cols = {
       ts: [] as number[], id: [] as string[], seq: [] as number[], x: [] as number[], y: [] as number[],
       heading: [] as number[], battery: [] as number[], speed: [] as number[], state: [] as string[],
-      mission: [] as (string | null)[], recv: [] as number[],
+      mission: [] as (string | null)[], recv: [] as number[], floor: [] as number[],
     };
     for (const { t, receivedAt } of rows) {
       cols.ts.push(t.ts / 1000);
@@ -270,18 +283,20 @@ export class IngestService {
       cols.state.push(t.state);
       cols.mission.push(t.missionId ?? null);
       cols.recv.push(receivedAt / 1000);
+      cols.floor.push(t.floor ?? 1);
     }
     await this.db.query(
-      `INSERT INTO telemetry (ts, robot_id, seq, x, y, heading, battery, speed, state, mission_id, received_at)
-       SELECT to_timestamp(ts), id, seq, x, y, heading, battery, speed, state, mission, to_timestamp(recv)
+      `INSERT INTO telemetry (ts, robot_id, seq, x, y, heading, battery, speed, state, mission_id, received_at, floor)
+       SELECT to_timestamp(ts), id, seq, x, y, heading, battery, speed, state, mission, to_timestamp(recv), floor
        FROM unnest($1::float8[], $2::text[], $3::bigint[], $4::real[], $5::real[], $6::real[],
-                   $7::real[], $8::real[], $9::text[], $10::text[], $11::float8[])
-            AS u(ts, id, seq, x, y, heading, battery, speed, state, mission, recv)`,
-      [cols.ts, cols.id, cols.seq, cols.x, cols.y, cols.heading, cols.battery, cols.speed, cols.state, cols.mission, cols.recv],
+                   $7::real[], $8::real[], $9::text[], $10::text[], $11::float8[], $12::smallint[])
+            AS u(ts, id, seq, x, y, heading, battery, speed, state, mission, recv, floor)`,
+      [cols.ts, cols.id, cols.seq, cols.x, cols.y, cols.heading, cols.battery, cols.speed, cols.state, cols.mission, cols.recv, cols.floor],
     );
   }
 
   private async removeRobot(id: string): Promise<void> {
+    this.removed.add(id);
     this.live.delete(id);
     this.dirty.delete(id);
     this.counters.removed++;

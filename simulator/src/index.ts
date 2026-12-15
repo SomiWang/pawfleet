@@ -1,4 +1,5 @@
 import { RobotAgent, newStats } from './agent.ts';
+import type { Chaos } from './robot.ts';
 import { startControlServer } from './control.ts';
 import { Faults } from './faults.ts';
 import { ROUTES, dockFor } from '@pawfleet/protocol/site';
@@ -54,6 +55,25 @@ const faults = new Faults({
 });
 const stats = newStats();
 let batteryTimeScale = num('BATTERY_TIME_SCALE', 1);
+/** Simulated time runs this many times faster than real time (movement, battery, elevators, random events) */
+let simSpeed = num('SIM_SPEED', 1);
+
+export type ChaosLevel = 'off' | 'low' | 'high';
+const CHAOS_PRESETS: Record<ChaosLevel, Chaos & { disconnectRatePerMin: number }> = {
+  off: { fallRatePerHour: num('FALL_RATE_PER_HOUR', 0.5), obstacleRatePerHour: 0, sensorFaultRatePerHour: 0, speedJitter: 0, disconnectRatePerMin: 0 },
+  low: { fallRatePerHour: 2, obstacleRatePerHour: 12, sensorFaultRatePerHour: 4, speedJitter: 0.1, disconnectRatePerMin: 0.01 },
+  high: { fallRatePerHour: 6, obstacleRatePerHour: 40, sensorFaultRatePerHour: 12, speedJitter: 0.2, disconnectRatePerMin: 0.05 },
+};
+let chaosLevel: ChaosLevel = (['off', 'low', 'high'] as const).find((l) => l === env.CHAOS) ?? 'off';
+/** Shared by every robot; robots read it on each tick */
+const chaos: Chaos = { ...CHAOS_PRESETS[chaosLevel] };
+if (env.CHAOS) queueMicrotask(() => setChaos(chaosLevel));
+function setChaos(level: ChaosLevel): void {
+  chaosLevel = level;
+  const { disconnectRatePerMin, ...rest } = CHAOS_PRESETS[level];
+  Object.assign(chaos, rest);
+  faults.update({ disconnectRatePerMin });
+}
 
 const agents: RobotAgent[] = [];
 /** Upper bound for live resizing; with IoT Core it is the number of robot certificates Terraform created */
@@ -91,7 +111,8 @@ function createAgent(i: number): RobotAgent {
       start: place.pos,
       battery: 40 + ((i * 37) % 60),
       batteryTimeScale,
-      fallRatePerHour: num('FALL_RATE_PER_HOUR', 0.5),
+      floor: route.floor,
+      chaos,
       telemetryIntervalMs: TELEMETRY_INTERVAL_MS,
     },
     {
@@ -106,7 +127,7 @@ function createAgent(i: number): RobotAgent {
     },
   );
   if (AUTO_PATROL) {
-    agent.robot.startMission({ id: `auto-${route.id}`, waypoints: route.waypoints, loop: true }, Date.now(), place.next);
+    agent.robot.startMission({ id: `auto-${route.id}`, waypoints: route.waypoints, loop: true, floor: route.floor }, Date.now(), place.next);
   }
   return agent;
 }
@@ -156,7 +177,7 @@ const tickTimer = setInterval(() => {
   const dt = now - last;
   last = now;
   for (const a of agents) {
-    a.tick(dt, now);
+    a.tick(dt * simSpeed, now);
     if (a.connected && faults.shouldDisconnect(dt)) a.forceDisconnect();
   }
 }, TICK_MS);
@@ -195,7 +216,16 @@ const control = startControlServer(CONTROL_PORT, CONTROL_HOST, {
     log(`forced disconnect: ${picked.map((a) => a.id).join(', ')}`);
     return picked.length;
   },
-  fleet: { get: () => ({ robotCount: agents.length, maxRobots: MAX_ROBOTS }), set: setFleetSize },
+  fleet: { get: () => ({ robotCount: agents.length, maxRobots: MAX_ROBOTS, ids: agents.map((a) => a.id) }), set: setFleetSize },
+  speed: { get: () => simSpeed, set: (v) => (simSpeed = v) },
+  chaos: {
+    get: () => chaosLevel,
+    set: (level) => {
+      setChaos(level);
+      log(`chaos: ${level}`);
+      return chaosLevel;
+    },
+  },
   battery: {
     get: () => batteryTimeScale,
     set: (m) => {

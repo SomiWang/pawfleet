@@ -32,7 +32,7 @@ export function RobotList({
                 {info.get(r.id)?.name ?? r.id}
                 <small>{r.id}</small>
               </span>
-              <span className="robot-state">{STATE_LABEL[s]}</span>
+              <span className="robot-state">{STATE_LABEL[s]}{(r.floor ?? 1) !== 1 ? ` · ${r.floor}F` : ''}</span>
               <BatteryBar value={r.battery} />
             </button>
           </li>

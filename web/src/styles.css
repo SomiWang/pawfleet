@@ -312,3 +312,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .arch-card p { margin: 0; font-size: 13px; line-height: 1.55; color: #3c4656; }
 .arch-card code { font-size: 12px; background: var(--bg); padding: 0 4px; border-radius: 4px; }
 @media (max-width: 900px) { .views { margin-left: 0; } }
+
+/* ── Floors, walls, racks, elevators ── */
+.obstacle-wall { fill: #8a94a3; }
+.obstacle-rack { fill: #d9dee6; stroke: #aab3c0; stroke-width: 0.2; }
+.elevator { fill: #fff4e0; stroke: #d69e2e; stroke-width: 0.3; }
+.elevator-icon { font-size: 2.2px; text-anchor: middle; fill: #8a5a00; font-weight: 700; pointer-events: none; }
+.elevator-label { font-size: 1.5px; text-anchor: middle; fill: #8a5a00; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 0.4px; }
+.floor-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.floor-switch button { border: none; background: #fff; padding: 4px 12px; font: inherit; font-weight: 600; font-size: 13px; color: var(--text); }
+.floor-switch button + button { border-left: 1px solid var(--line); }
+.floor-switch button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+.floor-switch button[aria-pressed='true'] .badge { background: rgba(255, 255, 255, 0.25); color: #fff; }
+.floor-switch button:disabled { opacity: 0.4; }
+.dock-path { fill: none; }

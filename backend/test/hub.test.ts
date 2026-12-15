@@ -19,7 +19,7 @@ const fakeRedis = () =>
   ({ hgetall: async () => ({}), subscribe: async () => {}, on: () => {} }) as never;
 
 const live = (id: string, lastSeen: number, x = 0): RobotLive => ({
-  id, online: true, lastSeen, ts: lastSeen, state: 'patrolling', pos: { x, y: 0 }, heading: 0,
+  id, online: true, lastSeen, ts: lastSeen, state: 'patrolling', pos: { x, y: 0 }, floor: 1, heading: 0,
   battery: 50, speed: 1, missionId: null, waypointIndex: null,
 });
 

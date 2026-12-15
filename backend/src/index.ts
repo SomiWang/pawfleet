@@ -74,7 +74,7 @@ if (runApi) {
   app.get('/ws', { websocket: true }, (socket) => hub!.addClient(socket));
   registerCommandRoutes(app, { db, redis, hub });
   registerMissionRoutes(app, { db, issue: createIssuer(db, redis) });
-  registerDemoRoutes(app, config.simControlUrl, Number(process.env.DEMO_DEFAULT_ROBOTS ?? 10) || 10);
+  registerDemoRoutes(app, config.simControlUrl, Number(process.env.DEMO_DEFAULT_ROBOTS ?? 10) || 10, { redis, hub: hub! });
   registerRoutes(app, {
     db,
     hub,

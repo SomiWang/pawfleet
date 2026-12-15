@@ -4,6 +4,8 @@ import { api } from '../api.ts';
 
 const FLEET = [10, 100, 500, 1000];
 const BATTERY = [1, 5, 10];
+const SPEED = [1, 2, 5, 10];
+const CHAOS = ['off', 'low', 'high'] as const;
 const DROP = [0, 0.2, 0.4];
 const LATENCY = [0, 500, 2000];
 
@@ -49,6 +51,19 @@ export function DemoControls() {
       <strong>Demo (simulator)</strong>
       <span title="Each robot is its own MQTT connection; new ones connect at about 50 per second">
         Robots {seg(FLEET.filter((v) => v <= s.maxRobots), s.robotCount, (v) => String(v), 'robotCount')}
+      </span>
+      <span title="Simulated time runs faster: movement, battery, elevators and random events">
+        Sim speed {seg(SPEED, s.simSpeed, (v) => `${v}×`, 'simSpeed')}
+      </span>
+      <span title="Random obstacles, sensor faults, falls and disconnects">
+        Chaos{' '}
+        <span className="seg">
+          {CHAOS.map((v) => (
+            <button key={v} aria-pressed={s.chaos === v} disabled={busy} onClick={() => void set({ chaos: v })}>
+              {v[0]!.toUpperCase() + v.slice(1)}
+            </button>
+          ))}
+        </span>
       </span>
       <span title="Speeds up battery drain and charging alike">Battery speed {seg(BATTERY, s.batteryTimeScale, (v) => `${v}×`, 'batteryTimeScale')}</span>
       <span>Packet loss {seg(DROP, s.dropRate, (v) => `${v * 100}%`, 'dropRate')}</span>

@@ -9,6 +9,7 @@ export function emptyLive(id: string, now: number): RobotLive {
     ts: null,
     state: null,
     pos: null,
+    floor: 1,
     heading: 0,
     battery: null,
     speed: 0,
@@ -25,6 +26,7 @@ export function applyTelemetry(live: RobotLive, t: Telemetry, receivedAt: number
   live.online = true; // telemetry means online (status and telemetry use different topics, so arrival order is not guaranteed)
   live.state = t.state;
   live.pos = t.pos;
+  live.floor = t.floor ?? 1;
   live.heading = t.heading;
   live.battery = t.battery;
   live.speed = t.speed;

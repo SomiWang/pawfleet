@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { AREAS, ROUTES, SITE, dockFor } from '@pawfleet/protocol/site';
+import { AREAS, DOCK_FLOOR, ELEVATORS, FLOORS, OBSTACLES, ROUTES, SITE, dockFor } from '@pawfleet/protocol/site';
 import { ROBOT_ID_RE } from '@pawfleet/protocol';
 import type { RobotInfo, RobotView } from '@pawfleet/protocol/api';
 import type { WsHub } from '../ws/hub.ts';
@@ -18,8 +18,12 @@ export function registerRoutes(
 
   app.get('/api/site', async () => ({
     site: SITE,
+    floors: FLOORS,
     areas: AREAS,
+    obstacles: OBSTACLES,
+    elevators: ELEVATORS,
     routes: ROUTES,
+    dockFloor: DOCK_FLOOR,
     // The first 108 charging dock positions (the simulator assigns them in order)
     docks: Array.from({ length: 108 }, (_, i) => dockFor(i)),
   }));
@@ -55,7 +59,7 @@ export function registerRoutes(
       if (!ROBOT_ID_RE.test(id)) return reply.code(400).send({ error: 'invalid robot id' });
       const minutes = Math.min(30, Math.max(1, Number(req.query.minutes ?? 5) || 5));
       const { rows } = await db.query(
-        `SELECT (extract(epoch FROM ts) * 1000)::bigint AS ts, x, y, battery, state
+        `SELECT (extract(epoch FROM ts) * 1000)::bigint AS ts, x, y, coalesce(floor, 1) AS floor, battery, state
          FROM telemetry WHERE robot_id = $1 AND ts > now() - make_interval(mins => $2)
          ORDER BY ts`,
         [id, minutes],

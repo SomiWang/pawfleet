@@ -10,6 +10,9 @@ import type { Stats } from './agent.ts';
  *   POST /disconnect {"count":10}     drop N robots immediately
  *   GET  /fleet                       {"robotCount","maxRobots"}
  *   POST /fleet {"robotCount":500}    grow or shrink the simulated fleet live
+ *   GET  /fleet/ids                   ids of the robots currently in the simulated fleet
+ *   GET  /speed, POST /speed {"simSpeed":5}       simulated time runs 5x faster (1-20)
+ *   GET  /chaos, POST /chaos {"level":"high"}     random obstacles, sensor faults, falls, disconnects (off | low | high)
  *   GET  /battery                     current battery time scale
  *   POST /battery {"batteryTimeScale":10}  drain and charge batteries faster (all robots) to show auto-return
  */
@@ -20,7 +23,9 @@ export function startControlServer(
     faults: Faults;
     stats: () => Stats & { robots: number; connected: number; commands: Record<string, number> };
     disconnect: (count: number) => number;
-    fleet: { get: () => { robotCount: number; maxRobots: number }; set: (count: number) => Promise<number> };
+    fleet: { get: () => { robotCount: number; maxRobots: number; ids: string[] }; set: (count: number) => Promise<number> };
+    speed: { get: () => number; set: (v: number) => number };
+    chaos: { get: () => 'off' | 'low' | 'high'; set: (level: 'off' | 'low' | 'high') => string };
     battery: { get: () => number; set: (multiplier: number) => number };
     log: (msg: string) => void;
   },
@@ -39,14 +44,34 @@ export function startControlServer(
         deps.log(`faults updated: ${JSON.stringify(next)}`);
         return send(200, next);
       }
-      if (req.method === 'GET' && req.url === '/fleet') return send(200, deps.fleet.get());
+      if (req.method === 'GET' && req.url === '/fleet') {
+        const { robotCount, maxRobots } = deps.fleet.get();
+        return send(200, { robotCount, maxRobots });
+      }
+      if (req.method === 'GET' && req.url === '/fleet/ids') return send(200, { ids: deps.fleet.get().ids });
       if (req.method === 'POST' && req.url === '/fleet') {
         const body = (await readJson(req)) as { robotCount?: unknown };
         const n = Number(body.robotCount);
         const max = deps.fleet.get().maxRobots;
         if (!Number.isInteger(n) || n < 1 || n > max) return send(400, { error: `robotCount must be 1-${max}` });
         await deps.fleet.set(n);
-        return send(200, deps.fleet.get());
+        const { robotCount, maxRobots } = deps.fleet.get();
+        return send(200, { robotCount, maxRobots });
+      }
+      if (req.method === 'GET' && req.url === '/speed') return send(200, { simSpeed: deps.speed.get() });
+      if (req.method === 'POST' && req.url === '/speed') {
+        const v = Number(((await readJson(req)) as { simSpeed?: unknown }).simSpeed);
+        if (!Number.isFinite(v) || v < 1 || v > 20) return send(400, { error: 'simSpeed must be 1-20' });
+        deps.speed.set(v);
+        deps.log(`sim speed: ${v}x`);
+        return send(200, { simSpeed: deps.speed.get() });
+      }
+      if (req.method === 'GET' && req.url === '/chaos') return send(200, { level: deps.chaos.get() });
+      if (req.method === 'POST' && req.url === '/chaos') {
+        const level = ((await readJson(req)) as { level?: unknown }).level;
+        if (level !== 'off' && level !== 'low' && level !== 'high') return send(400, { error: 'level must be off, low or high' });
+        deps.chaos.set(level);
+        return send(200, { level: deps.chaos.get() });
       }
       if (req.method === 'GET' && req.url === '/battery') return send(200, { batteryTimeScale: deps.battery.get() });
       if (req.method === 'POST' && req.url === '/battery') {

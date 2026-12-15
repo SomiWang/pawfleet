@@ -92,7 +92,7 @@ cmd received
 | `estop` | — | any state |
 | `release_estop` | — | estopped. Never moves the robot by itself: if it was patrolling or returning it comes back **paused** with its mission and waypoint kept (send `resume` to continue, or `return_to_dock` / `cancel_mission`); if it was charging it keeps charging; otherwise idle |
 | `set_speed` | `{ "speed": 0.1–3.0 }` | any except estopped, fault |
-| `start_mission` | `{ "missionId", "waypoints": [{x,y}...], "loop"?: bool }` | idle, patrolling, paused, charging (battery must be above the return threshold). A running mission is replaced (event `mission_aborted`, reason `replaced`) |
+| `start_mission` | `{ "missionId", "waypoints": [{x,y}...], "loop"?: bool, "floor"?: int }` | idle, patrolling, paused, charging (battery must be above the return threshold). Waypoints are on `floor` (default 1) and must be open floor; the robot plans its own path between them around walls and racks, taking the elevator if it is on another floor. A running mission is replaced (event `mission_aborted`, reason `replaced`) |
 | `cancel_mission` | — | patrolling, paused (returns to idle) |
 
 ## Config (desired / reported)
@@ -110,3 +110,10 @@ The same idea as AWS IoT Device Shadow:
 
 Site floor plan in meters, origin at the top left, x to the right, y down; `heading` is in degrees, 0 = facing +x, increasing clockwise.
 The simulator's default site is 120 m × 80 m ([`packages/protocol/src/site.ts`](../packages/protocol/src/site.ts), shared by the frontend and the simulator).
+
+## Floors and navigation
+
+- Telemetry carries `floor` (1 = ground floor). Positions are always in site meters; `floor` says which plan they belong to.
+- The site model (`@pawfleet/protocol/site`) and the planner (`@pawfleet/protocol/nav`) are shared by the simulator, the backend (mission validation) and the web UI (route preview), so all three agree on what is walkable.
+- Planning uses a 0.5 m occupancy grid per floor with walls and racks inflated by the robot radius (0.6 m), A* with 8 neighbours and no corner cutting, then string-pulling to drop needless corners. Crossing floors goes through the elevator of the building the upper-floor point is in (about 6 s ride).
+- Chaos events: `obstacle_detected` / `obstacle_cleared` (the robot stops a few seconds), `sensor_fault` / `sensor_recovered` (warning, the robot moves at half speed). They are raised by the simulator's chaos level and stored like any other event.

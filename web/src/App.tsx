@@ -41,8 +41,33 @@ export function App() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const planning = tab === 'missions' && draft !== null && !selected;
   const previewMission = tab === 'missions' && !selected ? missions.find((m) => m.id === openMission) ?? null : null;
+  const [viewFloor, setViewFloor] = useState(1);
+  const [blocked, setBlocked] = useState<string | null>(null);
+  // The map follows whatever is in focus: the route being drawn, the selected robot (also when it takes an elevator), or the previewed mission
+  const selectedFloor = selected ? fleet.live.get(selected)?.floor : undefined;
+  const floor = planning ? draft.floor : viewFloor;
+  useEffect(() => {
+    if (selectedFloor) setViewFloor(selectedFloor);
+  }, [selected, selectedFloor]);
+  useEffect(() => {
+    if (previewMission) setViewFloor(previewMission.floor);
+  }, [previewMission?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!blocked) return;
+    const t = window.setTimeout(() => setBlocked(null), 2500);
+    return () => window.clearTimeout(t);
+  }, [blocked]);
+  const chooseFloor = (f: number) => {
+    setViewFloor(f);
+    if (planning && draft.waypoints.length === 0) setDraft({ ...draft, floor: f });
+  };
 
   const robots = useMemo(() => [...fleet.live.values()], [fleet.live]);
+  const perFloor = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const r of robots) if (r.online) m.set(r.floor ?? 1, (m.get(r.floor ?? 1) ?? 0) + 1);
+    return m;
+  }, [robots]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return robots.filter((r) => {
@@ -98,6 +123,7 @@ export function App() {
           {fleet.site ? (
             <FleetMap
               site={fleet.site}
+              floor={floor}
               robots={visible}
               live={fleet.live}
               info={fleet.info}
@@ -109,7 +135,11 @@ export function App() {
               preview={previewMission}
               planning={
                 planning
-                  ? { ...draft, onAdd: (p) => setDraft((d) => (d && d.waypoints.length < 100 ? { ...d, waypoints: [...d.waypoints, p] } : d)) }
+                  ? {
+                      ...draft,
+                      onAdd: (p) => setDraft((d) => (d && d.waypoints.length < 100 ? { ...d, waypoints: [...d.waypoints, p] } : d)),
+                      onBlocked: (p) => setBlocked(`(${p.x}, ${p.y}) is a wall, a rack or outside the floor`),
+                    }
                   : null
               }
             />
@@ -117,10 +147,25 @@ export function App() {
             <div className="map-placeholder">Loading floor plan…</div>
           )}
           <div className="map-footer">
+            {fleet.site && (
+              <div className="floor-switch" role="group" aria-label="Floor">
+                {fleet.site.floors.map((f) => (
+                  <button
+                    key={f.id}
+                    aria-pressed={floor === f.id}
+                    disabled={planning && draft.waypoints.length > 0 && draft.floor !== f.id}
+                    onClick={() => chooseFloor(f.id)}
+                  >
+                    {f.name} <span className="badge">{perFloor.get(f.id) ?? 0}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <label className="map-toggle">
               <input type="checkbox" checked={showRoutes} onChange={(e) => setShowRoutes(e.target.checked)} /> Show patrol routes
             </label>
-            {planning && <span className="muted small">Planning: click the map to add waypoints</span>}
+            {planning && !blocked && <span className="muted small">Planning on {fleet.site?.floors.find((f) => f.id === floor)?.name}: click the map to add waypoints</span>}
+            {blocked && <span className="error">{blocked}</span>}
           </div>
           <DemoControls />
         </section>
@@ -176,6 +221,8 @@ export function App() {
                   setOpenId={setOpenMission}
                   draft={draft}
                   setDraft={setDraft}
+                  floor={floor}
+                  floorName={(id) => fleet.site?.floors.find((f) => f.id === id)?.name ?? `${id}F`}
                   onSelectRobot={setSelected}
                 />
               ) : (

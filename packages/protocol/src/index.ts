@@ -34,6 +34,8 @@ export interface Telemetry {
   ts: number;
   seq: number;
   pos: Point;
+  /** Floor number (1 = ground floor); absent means 1F */
+  floor?: number;
   heading: number;
   battery: number;
   speed: number;
@@ -64,7 +66,11 @@ export type EventType =
   | 'charging_started'
   | 'charging_completed'
   | 'estop_engaged'
-  | 'estop_released';
+  | 'estop_released'
+  | 'obstacle_detected'
+  | 'obstacle_cleared'
+  | 'sensor_fault'
+  | 'sensor_recovered';
 
 export type Severity = 'info' | 'warning' | 'critical';
 
@@ -92,6 +98,8 @@ export interface StartMissionParams {
   missionId: string;
   waypoints: Point[];
   loop?: boolean;
+  /** Floor the waypoints are on (default 1); the robot takes the elevator if it is elsewhere */
+  floor?: number;
 }
 
 export interface Command {

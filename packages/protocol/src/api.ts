@@ -15,6 +15,8 @@ export interface RobotLive {
   ts: number | null;
   state: RobotState | null;
   pos: Point | null;
+  /** Floor the robot is on (1 = ground floor) */
+  floor: number;
   heading: number;
   battery: number | null;
   speed: number;
@@ -67,6 +69,7 @@ export interface IssueCommandRequest {
 export interface MissionView {
   id: string;
   name: string;
+  floor: number;
   waypoints: Point[];
   loop: boolean;
   createdAt: number;
@@ -74,6 +77,8 @@ export interface MissionView {
 
 export interface CreateMissionRequest {
   name: string;
+  /** Floor the waypoints are on (default 1) */
+  floor?: number;
   waypoints: Point[];
   loop?: boolean;
 }
@@ -104,6 +109,9 @@ export interface SimulatorSettings {
   robotCount: number;
   maxRobots: number;
   batteryTimeScale: number;
+  /** Simulated time speed-up (1 = real time) */
+  simSpeed: number;
+  chaos: 'off' | 'low' | 'high';
   dropRate: number;
   latencyMs: number;
 }

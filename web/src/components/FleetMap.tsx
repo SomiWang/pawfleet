@@ -1,16 +1,20 @@
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Point } from '@pawfleet/protocol';
 import type { MissionView, RobotInfo, RobotLive } from '@pawfleet/protocol/api';
+import { isWalkable, planPath } from '@pawfleet/protocol/nav';
 import type { SiteData } from '../useFleet.ts';
 import { STATE_COLOR, displayState } from '../stateStyle.ts';
 
 export interface RouteDraft {
   waypoints: Point[];
   loop: boolean;
+  floor: number;
 }
 
 interface Props {
   site: SiteData;
+  /** Floor being shown */
+  floor: number;
   /** Robots to draw (after filters) */
   robots: RobotLive[];
   /** Every robot's live state, for the charging docks (a filter must not hide who is charging) */
@@ -24,7 +28,7 @@ interface Props {
   /** A saved mission to preview (highlighted in the Missions tab) */
   preview?: RouteDraft | null;
   /** Route planning mode: map clicks add waypoints instead of selecting robots */
-  planning?: (RouteDraft & { onAdd: (p: Point) => void }) | null;
+  planning?: (RouteDraft & { onAdd: (p: Point) => void; onBlocked: (p: Point) => void }) | null;
 }
 
 const dockKey = (p: Point) => `${p.x},${p.y}`;
@@ -39,10 +43,10 @@ export function missionRoute(
 ): (RouteDraft & { name: string }) | null {
   if (!missionId) return null;
   const m = missions.find((x) => x.id === missionId);
-  if (m) return { name: m.name, waypoints: m.waypoints, loop: m.loop };
+  if (m) return { name: m.name, waypoints: m.waypoints, loop: m.loop, floor: m.floor };
   if (missionId.startsWith('auto-')) {
     const r = site.routes.find((x) => x.id === missionId.slice(5));
-    if (r) return { name: `${r.name} (auto patrol)`, waypoints: r.waypoints, loop: true };
+    if (r) return { name: `${r.name} (auto patrol)`, waypoints: r.waypoints, loop: true, floor: r.floor };
   }
   return null;
 }
@@ -52,16 +56,17 @@ export function missionRoute(
  * Pushes arrive every 500 ms; markers are tweened with CSS transitions so movement looks continuous.
  */
 export function FleetMap({
-  site, robots, live, info, missions, selected, onSelect, serverNow, showRoutes, preview, planning,
+  site, floor, robots, live, info, missions, selected, onSelect, serverNow, showRoutes, preview, planning,
 }: Props) {
   const { width, height } = site.site;
   const svgRef = useRef<SVGSVGElement>(null);
   const selectedLive = selected ? live.get(selected) ?? null : null;
-  const trail = useTrail(planning ? null : selected, selectedLive);
+  const trail = useTrail(planning ? null : selected, selectedLive, serverNow);
   const activeRoute = planning ? null : missionRoute(selectedLive?.missionId ?? null, missions, site);
+  const onFloor = robots.filter((r) => (r.floor ?? 1) === floor);
 
   // Smaller markers for big fleets so hundreds of robots on the same aisles stay readable
-  const markerScale = robots.length > 300 ? 0.55 : robots.length > 100 ? 0.75 : 1;
+  const markerScale = onFloor.length > 300 ? 0.55 : onFloor.length > 100 ? 0.75 : 1;
 
   const onClick = (e: MouseEvent<SVGSVGElement>) => {
     if (!planning) return onSelect(null);
@@ -70,7 +75,8 @@ export function FleetMap({
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
     const pt = { x: snap(p.x), y: snap(p.y) };
     if (pt.x < 0 || pt.y < 0 || pt.x > width || pt.y > height) return;
-    planning.onAdd(pt);
+    if (isWalkable(floor, pt)) planning.onAdd(pt);
+    else planning.onBlocked(pt);
   };
 
   return (
@@ -82,12 +88,13 @@ export function FleetMap({
       aria-label={`${site.site.name} floor plan`}
       onClick={onClick}
     >
-      <Background site={site} showRoutes={showRoutes && !planning} />
-      <Docks site={site} live={live} info={info} selected={selected} serverNow={serverNow} />
+      <Background site={site} floor={floor} showRoutes={showRoutes && !planning} />
+      {floor === site.dockFloor && <Docks site={site} live={live} info={info} selected={selected} serverNow={serverNow} />}
+      <Elevators site={site} floor={floor} live={live} />
 
-      {preview && !planning && <RoutePath route={preview} className="mission-preview" />}
+      {preview && !planning && preview.floor === floor && <RoutePath route={preview} className="mission-preview" />}
 
-      {activeRoute && selectedLive && (
+      {activeRoute && selectedLive && activeRoute.floor === floor && (
         <RoutePath
           route={activeRoute}
           className="mission-active"
@@ -95,21 +102,13 @@ export function FleetMap({
         />
       )}
 
-      {selectedLive?.pos && selectedLive.state === 'returning' && info.get(selectedLive.id)?.dock && (
-        <line
-          className="dock-path"
-          x1={selectedLive.pos.x}
-          y1={selectedLive.pos.y}
-          x2={info.get(selectedLive.id)!.dock!.x}
-          y2={info.get(selectedLive.id)!.dock!.y}
-        />
+      {selectedLive?.pos && selectedLive.state === 'returning' && selectedLive.floor === site.dockFloor && floor === site.dockFloor && info.get(selectedLive.id)?.dock && (
+        <PlannedLine floor={floor} from={selectedLive.pos} to={info.get(selectedLive.id)!.dock!} className="dock-path" />
       )}
 
-      {trail.length > 1 && (
-        <polyline className="trail" points={trail.map((p) => `${p.x},${p.y}`).join(' ')} />
-      )}
+      <Trail points={trail} floor={floor} now={serverNow} />
 
-      {robots.map((r) =>
+      {onFloor.map((r) =>
         r.pos ? (
           <RobotMarker
             key={r.id}
@@ -128,6 +127,84 @@ export function FleetMap({
   );
 }
 
+/** Each leg as the robot will actually walk it (A* around walls and racks), so the map never shows a line through a wall */
+function plannedPoints(floor: number, waypoints: Point[], loop: boolean): Point[] {
+  if (waypoints.length === 0) return [];
+  const legs = loop && waypoints.length > 2 ? [...waypoints, waypoints[0]!] : waypoints;
+  const out: Point[] = [legs[0]!];
+  for (let i = 1; i < legs.length; i++) {
+    const path = planPath(floor, legs[i - 1]!, legs[i]!);
+    out.push(...(path ?? [legs[i]!]));
+  }
+  return out;
+}
+
+function PlannedLine({ floor, from, to, className }: { floor: number; from: Point; to: Point; className: string }) {
+  const pts = [from, ...(planPath(floor, from, to) ?? [to])];
+  return <polyline className={className} points={pts.map((p) => `${p.x},${p.y}`).join(' ')} />;
+}
+
+/**
+ * The selected robot's recent track: the last 2 minutes on this floor, fading with age, so an old trip
+ * (for example to the dock and back) is not mistaken for what the robot is doing now.
+ */
+function Trail({ points, floor, now }: { points: TrailPoint[]; floor: number; now: number }) {
+  const segs: Array<{ pts: TrailPoint[]; age: number }> = [];
+  let cur: TrailPoint[] = [];
+  const flush = () => {
+    if (cur.length > 1) segs.push({ pts: cur, age: now - cur[cur.length - 1]!.ts });
+  };
+  for (const p of points) {
+    if (p.floor !== floor || now - p.ts > TRAIL_MS) {
+      flush();
+      cur = [];
+      continue;
+    }
+    cur.push(p);
+    // Break into ~15 s pieces so each piece can fade on its own
+    if (cur.length > 1 && cur[cur.length - 1]!.ts - cur[0]!.ts > 15_000) {
+      flush();
+      cur = [p];
+    }
+  }
+  flush();
+  return (
+    <g className="trail-group">
+      {segs.map((s, i) => (
+        <polyline
+          key={i}
+          className="trail"
+          style={{ strokeOpacity: Math.max(0.08, 0.6 * (1 - s.age / TRAIL_MS)) }}
+          points={s.pts.map((p) => `${p.x},${p.y}`).join(' ')}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** Elevators: shown on every floor they serve, with how many robots are riding or waiting there */
+function Elevators({ site, floor, live }: { site: SiteData; floor: number; live: Map<string, RobotLive> }) {
+  return (
+    <g className="elevators">
+      {site.elevators
+        .filter((e) => e.floors.includes(floor))
+        .map((e) => {
+          let here = 0;
+          for (const l of live.values()) if (l.pos && Math.hypot(l.pos.x - e.x, l.pos.y - e.y) < 0.6 && l.speed === 0) here++;
+          return (
+            <g key={e.id} transform={`translate(${e.x} ${e.y})`}>
+              <rect x={-1.6} y={-1.6} width={3.2} height={3.2} rx={0.4} className="elevator" />
+              <text className="elevator-icon" dy={0.7}>⇅</text>
+              <text className="elevator-label" y={3.4}>
+                {e.name}
+                {here > 0 ? ` · ${here}` : ''}
+              </text>
+            </g>
+          );
+        })}
+    </g>
+  );
+}
 /** A mission route: path, waypoint dots, optional numbers and the waypoint the robot is heading to */
 function RoutePath({
   route,
@@ -140,7 +217,7 @@ function RoutePath({
   current?: number | null;
   numbered?: boolean;
 }) {
-  const pts = route.loop && route.waypoints.length > 2 ? [...route.waypoints, route.waypoints[0]!] : route.waypoints;
+  const pts = useMemo(() => plannedPoints(route.floor, route.waypoints, route.loop), [route.floor, route.waypoints, route.loop]);
   return (
     <g className={`route-path ${className}`}>
       {pts.length > 1 && <polyline points={pts.map((p) => `${p.x},${p.y}`).join(' ')} />}
@@ -222,11 +299,11 @@ function Docks({
   );
 }
 
-const Background = memo(function Background({ site, showRoutes }: { site: SiteData; showRoutes: boolean }) {
+const Background = memo(function Background({ site, floor, showRoutes }: { site: SiteData; floor: number; showRoutes: boolean }) {
   return (
     <g>
       <rect x={0} y={0} width={site.site.width} height={site.site.height} className="site-floor" />
-      {site.areas.map((a) => (
+      {site.areas.filter((a) => a.floor === floor).map((a) => (
         <g key={a.id}>
           <rect x={a.x} y={a.y} width={a.width} height={a.height} className={`area area-${a.kind}`} rx={0.8} />
           <text x={a.x + 1.2} y={a.y + 3} className="area-label">
@@ -234,8 +311,13 @@ const Background = memo(function Background({ site, showRoutes }: { site: SiteDa
           </text>
         </g>
       ))}
+      {site.obstacles
+        .filter((o) => o.floor === floor)
+        .map((o, i) => (
+          <rect key={i} x={o.x} y={o.y} width={o.width} height={o.height} className={`obstacle obstacle-${o.kind}`} />
+        ))}
       {showRoutes &&
-        site.routes.map((r) => (
+        site.routes.filter((r) => r.floor === floor).map((r) => (
           <polyline
             key={r.id}
             className="route"
@@ -289,17 +371,24 @@ const RobotMarker = memo(function RobotMarker({
   );
 });
 
-/** Selected robot: load the last 5 minutes of track first, then follow live positions */
-function useTrail(id: string | null, live: RobotLive | null): Point[] {
-  const [trail, setTrail] = useState<Point[]>([]);
+const TRAIL_MS = 120_000;
+
+interface TrailPoint extends Point {
+  floor: number;
+  ts: number;
+}
+
+/** Selected robot: load the last 2 minutes of track first, then follow live positions */
+function useTrail(id: string | null, live: RobotLive | null, serverNow: number): TrailPoint[] {
+  const [trail, setTrail] = useState<TrailPoint[]>([]);
   useEffect(() => {
     setTrail([]);
     if (!id) return;
     let cancelled = false;
-    void fetch(`/api/robots/${id}/track?minutes=5`)
+    void fetch(`/api/robots/${id}/track?minutes=2`)
       .then((r) => r.json())
-      .then((rows: Array<{ x: number; y: number }>) => {
-        if (!cancelled) setTrail(rows.map((r) => ({ x: r.x, y: r.y })));
+      .then((rows: Array<{ ts: number; x: number; y: number; floor?: number }>) => {
+        if (!cancelled) setTrail(rows.map((r) => ({ x: r.x, y: r.y, floor: r.floor ?? 1, ts: r.ts })));
       });
     return () => {
       cancelled = true;
@@ -307,12 +396,13 @@ function useTrail(id: string | null, live: RobotLive | null): Point[] {
   }, [id]);
   const pos = live?.pos;
   useEffect(() => {
-    if (!pos) return;
+    if (!pos || !live) return;
     setTrail((t) => {
       const last = t[t.length - 1];
-      if (last && last.x === pos.x && last.y === pos.y) return t;
-      return [...t, pos].slice(-600);
+      if (last && last.x === pos.x && last.y === pos.y && last.floor === live.floor) return t;
+      const next = [...t, { x: pos.x, y: pos.y, floor: live.floor ?? 1, ts: live.ts ?? serverNow }];
+      return next.filter((p) => serverNow - p.ts <= TRAIL_MS).slice(-600);
     });
-  }, [pos?.x, pos?.y]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pos?.x, pos?.y, live?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
   return trail;
 }

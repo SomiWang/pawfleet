@@ -14,7 +14,8 @@
       "enum": [
         "low_battery", "fall_detected", "recovered",
         "mission_started", "mission_completed", "mission_aborted",
-        "charging_started", "charging_completed", "estop_engaged", "estop_released"
+        "charging_started", "charging_completed", "estop_engaged", "estop_released",
+        "obstacle_detected", "obstacle_cleared", "sensor_fault", "sensor_recovered"
       ]
     },
     "severity": { "enum": ["info", "warning", "critical"] },

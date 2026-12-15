@@ -16,7 +16,8 @@ import type {
   Telemetry,
 } from '@pawfleet/protocol';
 import { COMMAND_ALLOWED_STATES } from '@pawfleet/protocol';
-import { insideSite } from '@pawfleet/protocol/site';
+import { DEFAULT_FLOOR, DOCK_FLOOR, ELEVATOR_RIDE_SEC, isFloor } from '@pawfleet/protocol/site';
+import { isWalkable, planTrip, type NavStep, type Place } from '@pawfleet/protocol/nav';
 import { Lru } from './lru.ts';
 
 /**
@@ -35,7 +36,25 @@ export interface Mission {
   id: string;
   waypoints: Point[];
   loop: boolean;
+  /** Floor the waypoints are on */
+  floor: number;
 }
+
+/**
+ * Random trouble for demos ("chaos"), shared by all robots and changed live through the control API.
+ * Rates are per robot per hour of simulated time.
+ */
+export interface Chaos {
+  fallRatePerHour: number;
+  /** Something in the way: the robot stops for a few seconds, then carries on */
+  obstacleRatePerHour: number;
+  /** A sensor (lidar, camera, IMU) degrades: the robot slows to half speed until it recovers */
+  sensorFaultRatePerHour: number;
+  /** Speed varies by up to this fraction on every leg (0.1 = ±10%) */
+  speedJitter: number;
+}
+
+export const CALM: Chaos = { fallRatePerHour: 0, obstacleRatePerHour: 0, sensorFaultRatePerHour: 0, speedJitter: 0 };
 
 /** Hardware limits of this model; desired config beyond them is rejected (listed in reported.rejected) */
 export const HARDWARE_LIMITS = {
@@ -54,11 +73,15 @@ export interface RobotOptions {
   id: string;
   dock: Point;
   start?: Point;
+  /** Floor the robot starts on (default 1F) */
+  floor?: number;
   battery?: number;
   /** Battery time scale: multiplies drain and charge rates; raise it in demos to see auto-return and recharge sooner */
   batteryTimeScale?: number;
-  /** Chance of falling per hour (per robot) */
+  /** Chance of falling per hour (per robot); ignored when chaos is given */
   fallRatePerHour?: number;
+  /** Shared random-trouble settings; the object is read on every tick, so live changes apply at once */
+  chaos?: Chaos;
   rng?: () => number;
   model?: string;
   firmware?: string;
@@ -71,6 +94,7 @@ const DRAIN_PER_SEC_IDLE = 0.005;
 const CHARGE_PER_SEC = 0.5;
 const ARRIVE_EPS = 0.15; // m
 const FALL_RECOVERY_MS = 8_000;
+const SENSORS = ['lidar', 'depth camera', 'IMU'] as const;
 
 const ALLOWED = COMMAND_ALLOWED_STATES;
 
@@ -80,6 +104,7 @@ export class RobotModel {
   readonly firmware: string;
 
   pos: Point;
+  floor: number;
   heading = 0;
   battery: number;
   speed = 0;
@@ -96,6 +121,17 @@ export class RobotModel {
   private lowBatteryReported = false;
   private faultUntil = 0;
 
+  /** Simulated time (ms), advanced by tick(); runs faster than real time when the simulator speeds up */
+  private simClock = 0;
+  /** Planned trip to the current target, and which target it was planned for */
+  private plan: NavStep[] = [];
+  private planFor = '';
+  private rideUntil = 0;
+  private obstacleUntil = 0;
+  private sensorUntil = 0;
+  private sensorName = '';
+  private legSpeedFactor = 1;
+
   config: Required<RobotConfig> = { ...FACTORY_CONFIG };
   configVersion = 0;
   private configRejected: string[] = [];
@@ -109,16 +145,17 @@ export class RobotModel {
   readonly dock: Point;
   /** Battery time scale (drain and charge); the control API changes it live during a demo */
   batteryTimeScale: number;
-  private readonly fallRatePerSec: number;
+  private readonly chaos: Chaos;
   private readonly rng: () => number;
 
   constructor(opts: RobotOptions, private readonly out: RobotOutput) {
     this.id = opts.id;
     this.dock = { ...opts.dock };
     this.pos = { ...(opts.start ?? opts.dock) };
+    this.floor = opts.start ? (opts.floor ?? DEFAULT_FLOOR) : DOCK_FLOOR;
     this.battery = opts.battery ?? 100;
     this.batteryTimeScale = opts.batteryTimeScale ?? 1;
-    this.fallRatePerSec = (opts.fallRatePerHour ?? 0) / 3600;
+    this.chaos = opts.chaos ?? { ...CALM, fallRatePerHour: opts.fallRatePerHour ?? 0 };
     this.rng = opts.rng ?? Math.random;
     this.model = opts.model ?? 'SimDog Q1';
     this.firmware = opts.firmware ?? '0.1.0';
@@ -130,6 +167,7 @@ export class RobotModel {
   /** Advance physics and battery by dtMs milliseconds */
   tick(dtMs: number, now: number): void {
     const dt = dtMs / 1000;
+    this.simClock += dtMs;
 
     if (this.state === 'fault') {
       this.speed = 0;
@@ -142,12 +180,19 @@ export class RobotModel {
     }
 
     if (this.state === 'patrolling' || this.state === 'returning') {
-      if (this.fallRatePerSec > 0 && this.rng() < this.fallRatePerSec * dt) {
+      const chaos = this.chaos;
+      if (chaos.fallRatePerHour > 0 && this.rng() < (chaos.fallRatePerHour / 3600) * dt) {
         this.stateBeforeInterrupt = this.state;
         this.state = 'fault';
         this.speed = 0;
         this.faultUntil = now + FALL_RECOVERY_MS;
         this.emit('fall_detected', 'critical', now, { pos: { ...this.pos } });
+        return;
+      }
+      this.updateTrouble(dt, now);
+      if (this.simClock < this.obstacleUntil) {
+        this.speed = 0;
+        this.drain(dt, false);
         return;
       }
       this.move(dt, now);
@@ -180,28 +225,100 @@ export class RobotModel {
     return this.speedOverride ?? this.config.patrolSpeed;
   }
 
+  /** Random obstacles and sensor faults (chaos settings); both clear on their own */
+  private updateTrouble(dt: number, now: number): void {
+    const chaos = this.chaos;
+    if (this.obstacleUntil > 0 && this.simClock >= this.obstacleUntil) {
+      this.obstacleUntil = 0;
+      this.emit('obstacle_cleared', 'info', now, { pos: this.place() });
+    } else if (this.obstacleUntil === 0 && chaos.obstacleRatePerHour > 0 && this.rng() < (chaos.obstacleRatePerHour / 3600) * dt) {
+      const sec = 3 + this.rng() * 7;
+      this.obstacleUntil = this.simClock + sec * 1000;
+      this.emit('obstacle_detected', 'warning', now, { pos: this.place(), waitSec: Math.round(sec) });
+    }
+    if (this.sensorUntil > 0 && this.simClock >= this.sensorUntil) {
+      this.sensorUntil = 0;
+      this.emit('sensor_recovered', 'info', now, { sensor: this.sensorName });
+    } else if (this.sensorUntil === 0 && chaos.sensorFaultRatePerHour > 0 && this.rng() < (chaos.sensorFaultRatePerHour / 3600) * dt) {
+      this.sensorName = SENSORS[Math.floor(this.rng() * SENSORS.length)]!;
+      this.sensorUntil = this.simClock + (20 + this.rng() * 40) * 1000;
+      this.emit('sensor_fault', 'warning', now, { sensor: this.sensorName, effect: 'half speed' });
+    }
+  }
+
+  private place(): Place & { pos: Point } {
+    return { floor: this.floor, pos: { x: round2(this.pos.x), y: round2(this.pos.y) } };
+  }
+
+  /** Where the robot is heading: its dock when returning, otherwise the current mission waypoint */
+  private target(): Place | null {
+    if (this.state === 'returning') return { floor: DOCK_FLOOR, pos: this.dock };
+    const m = this.mission;
+    const wp = m?.waypoints[this.waypointIndex];
+    return m && wp ? { floor: m.floor, pos: wp } : null;
+  }
+
   private move(dt: number, now: number): void {
-    const target = this.state === 'returning' ? this.dock : this.mission?.waypoints[this.waypointIndex];
+    const target = this.target();
     if (!target) {
       this.state = 'idle';
       this.speed = 0;
       return;
     }
-    const dx = target.x - this.pos.x;
-    const dy = target.y - this.pos.y;
+    const key = `${this.state === 'returning' ? 'dock' : this.mission!.id + ':' + this.waypointIndex}`;
+    if (key !== this.planFor) {
+      this.planFor = key;
+      // Plan around walls and racks (A*), through an elevator when the target is on another floor.
+      // If there is no way there, walk straight as a last resort rather than freeze.
+      this.plan = planTrip({ floor: this.floor, pos: this.pos }, target) ?? [{ kind: 'walk', floor: target.floor, to: target.pos }];
+      this.rideUntil = 0;
+      this.newLeg();
+    }
+
+    const step = this.plan[0];
+    if (!step) {
+      this.planFor = '';
+      this.arrived(now);
+      return;
+    }
+    if (step.kind === 'ride') {
+      this.speed = 0;
+      if (this.rideUntil === 0) this.rideUntil = this.simClock + ELEVATOR_RIDE_SEC * 1000;
+      if (this.simClock >= this.rideUntil) {
+        this.rideUntil = 0;
+        this.floor = step.to;
+        this.plan.shift();
+      }
+      return;
+    }
+
+    const goal = step.to;
+    const dx = goal.x - this.pos.x;
+    const dy = goal.y - this.pos.y;
     const dist = Math.hypot(dx, dy);
-    const step = this.currentSpeed * dt;
-    this.speed = this.currentSpeed;
+    const v = this.currentSpeed * this.legSpeedFactor * (this.sensorUntil > 0 ? 0.5 : 1);
+    const stepLen = v * dt;
+    this.speed = v;
 
     if (dist > 1e-6) {
       this.heading = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
     }
-    if (dist <= step + ARRIVE_EPS) {
-      this.pos = { x: target.x, y: target.y };
-      this.arrived(now);
+    if (dist <= stepLen + ARRIVE_EPS) {
+      this.pos = { x: goal.x, y: goal.y };
+      this.plan.shift();
+      this.newLeg();
+      if (this.plan.length === 0) {
+        this.planFor = '';
+        this.arrived(now);
+      }
     } else {
-      this.pos = { x: this.pos.x + (dx / dist) * step, y: this.pos.y + (dy / dist) * step };
+      this.pos = { x: this.pos.x + (dx / dist) * stepLen, y: this.pos.y + (dy / dist) * stepLen };
     }
+  }
+
+  private newLeg(): void {
+    const j = this.chaos.speedJitter;
+    this.legSpeedFactor = j > 0 ? 1 + j * (this.rng() * 2 - 1) : 1;
   }
 
   private arrived(now: number): void {
@@ -254,6 +371,7 @@ export class RobotModel {
       ts: now,
       seq: this.seq++,
       pos: { x: round2(this.pos.x), y: round2(this.pos.y) },
+      floor: this.floor,
       heading: round1(this.heading) % 360,
       battery: round1(this.battery),
       speed: round2(this.speed),
@@ -355,11 +473,13 @@ export class RobotModel {
       case 'start_mission': {
         const p = cmd.params as Partial<StartMissionParams> | undefined;
         const wps = p?.waypoints;
+        const floor = p?.floor ?? DEFAULT_FLOOR;
         if (
           typeof p?.missionId !== 'string' ||
+          !isFloor(floor) ||
           !Array.isArray(wps) ||
           wps.length === 0 ||
-          !wps.every((w) => typeof w?.x === 'number' && typeof w?.y === 'number' && insideSite(w))
+          !wps.every((w) => typeof w?.x === 'number' && typeof w?.y === 'number' && isWalkable(floor, w))
         ) {
           return 'invalid_params';
         }
@@ -370,7 +490,7 @@ export class RobotModel {
         if (this.mission && this.mission.id !== p.missionId && (this.state === 'paused' || this.state === 'patrolling')) {
           this.emit('mission_aborted', 'info', now, { missionId: this.mission.id, reason: 'replaced' });
         }
-        this.mission = { id: p.missionId, waypoints: wps.map((w) => ({ x: w.x, y: w.y })), loop: p.loop === true };
+        this.mission = { id: p.missionId, waypoints: wps.map((w) => ({ x: w.x, y: w.y })), loop: p.loop === true, floor };
         this.waypointIndex = 0;
         this.resumeMissionAfterCharge = false;
         this.speedOverride = null;

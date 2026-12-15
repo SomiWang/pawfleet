@@ -3,6 +3,10 @@ import type { RobotInfo } from '@pawfleet/protocol/api';
 
 const EVENT_LABEL: Record<RobotEvent['type'], string> = {
   low_battery: 'Low battery, returning to dock',
+  obstacle_detected: 'Obstacle ahead, waiting',
+  obstacle_cleared: 'Path clear, moving on',
+  sensor_fault: 'Sensor fault, slowing down',
+  sensor_recovered: 'Sensor recovered',
   fall_detected: 'Fall detected',
   recovered: 'Recovered',
   mission_started: 'Mission started',

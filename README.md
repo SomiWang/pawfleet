@@ -3,9 +3,10 @@
 A cloud platform for monitoring, tasking and remotely controlling N robot dogs at once. The robots are all simulated; the focus is the cloud and the platform:
 many concurrent connections, reliable command delivery, reconnects after disconnects, and storing large volumes of high-rate telemetry.
 
-> Status: **step 3 done, plus mission planning**. On top of the live map, the web UI can send commands to one robot or the whole fleet (pause, return to dock, recall, e-stop…),
+> Status: **step 3 done, plus mission planning, floors and path planning**. On top of the live map, the web UI can send commands to one robot or the whole fleet (pause, return to dock, recall, e-stop…),
 > shows a timeline of each command from sent to delivered to result, and can change config remotely and confirm the robot applied it. At 40% packet loss every command still gets the correct result and nothing runs twice.
 > Patrol routes are drawn on the map, saved, assigned to several robots at once and followed waypoint by waypoint; the charging area shows which docks are in use and each robot's battery while it charges.
+> The site has two floors with walls, doors, racks and elevators; robots plan their own way with A* and ride the elevator between floors, and a chaos level adds obstacles, sensor faults, falls and disconnects to make the fleet less predictable.
 
 > Live demo on AWS (Tokyo): https://54-64-253-16.sslip.io (password-protected; ask for access). Deployed with Terraform, see [docs/deploy-aws.md](docs/deploy-aws.md).
 
@@ -16,6 +17,10 @@ many concurrent connections, reliable command delivery, reconnects after disconn
 ![Mission planning: a saved route assigned to three robots, with progress and charging docks](docs/images/missions.png)
 
 <sub>Missions tab: the purple route was drawn by clicking the map ([planning view](docs/images/mission-planning.png)), then started on three robots with one click; each robot's row shows which waypoint it is heading to. In the charging area, a dock lights up while its robot charges (battery under it) and turns blue while its robot is on the way back; the selected robot's dock gets a dashed outline ([example](docs/images/robot-on-mission.png)). The demo bar under the map speeds up the battery clock and injects packet loss or latency.</sub>
+
+![Path planning: waypoints joined by A* paths through doors and around racks](docs/images/path-planning.png)
+
+<sub>Planning a route on 1F: the numbered points are the clicks, the lines between them are the paths the robots will actually walk (through the doors, between the racks). Clicking on a wall or rack is refused. The floor switch under the map shows how many robots are on each floor ([2F view](docs/images/floor-2f.png)); with Chaos on High the Events tab fills with obstacles, sensor faults and falls ([example](docs/images/floors-chaos.png)).</sub>
 
 ## Architecture
 
@@ -162,6 +167,8 @@ curl -XPOST localhost:8090/faults -d '{"disconnectRatePerMin":0.05}'      # each
 curl -XPOST localhost:8090/disconnect -d '{"count":3}'                    # drop 3 robots now (triggers the Last Will)
 curl -XPOST localhost:8090/fleet -d '{"robotCount":1000}'                 # grow to 1000 robots live (about 50 new connections a second)
 curl -XPOST localhost:8090/battery -d '{"batteryTimeScale":10}'          # batteries drain and charge 10x faster (watch auto-return)
+curl -XPOST localhost:8090/speed -d '{"simSpeed":5}'                      # run the whole simulation 5x faster (1-20)
+curl -XPOST localhost:8090/chaos -d '{"chaos":"high"}'                    # off | low | high: obstacles, sensor faults, falls, disconnects
 curl localhost:8090/stats
 docker compose restart mosquitto                                          # restart the broker and watch the fleet reconnect
 ```
@@ -177,7 +184,9 @@ afterwards, `scripts/remove-sim-robots.sh load 1000` clears their data from the 
 | `ROBOT_ID_PREFIX` / `ROBOT_ID_OFFSET` | `dog` / 1 | ID format `dog-001` |
 | `AUTO_PATROL` | true | Patrol the default routes in a loop after startup |
 | `BATTERY_TIME_SCALE` | 1 | Speeds up battery drain and charging alike; set to 10 to demo auto-return and recharge within a minute or two (also adjustable live from the web demo controls) |
-| `FALL_RATE_PER_HOUR` | 0.5 | Chance per robot per hour of falling (recovers automatically after 8 s) |
+| `FALL_RATE_PER_HOUR` | 0.5 | Chance per robot per hour of falling (recovers automatically after 8 s); used when chaos is off |
+| `SIM_SPEED` | 1 | Simulation clock multiplier (movement, missions, battery, chaos); also adjustable live |
+| `CHAOS` | off | `off`, `low` or `high`. Low: about 12 obstacles, 4 sensor faults and 2 falls per robot per hour, speed jitter ±10%, 1% chance of a disconnect per minute. High: 40 / 12 / 6 per hour, ±20%, 5% |
 | `DROP_RATE` / `LATENCY_MS` / `DISCONNECT_RATE` | 0 | Initial fault injection values (changeable later through the control API) |
 | `KEEPALIVE_SEC` | 10 | MQTT keepalive; decides how soon a silent disconnect is detected |
 | `STARTUP_SPREAD_MS` | robots × 20, max 10 s | Spreads out initial connections so they do not all arrive at once |
@@ -229,6 +238,15 @@ the whole machine used 679 MB of memory with no swap, the load average was 0.52,
 so the platform is nowhere near its limit at this size; finding the real ceiling is step 6.
 
 ![1000 robots on the map](docs/images/fleet-1000.png)
+
+## Floors, path planning and chaos
+
+- **Floors**: 1F has two buildings with doors, racks and the charging area; 2F has rack rows in both buildings. Each building has an elevator. Telemetry carries `floor`, it is stored with every row, and the map shows one floor at a time with a robot count per floor.
+- **Path planning**: robots never walk through walls. One shared module (`packages/protocol/src/nav.ts`) builds a 0.5 m occupancy grid per floor, runs A* (8-connected, no corner cutting) and smooths the result. The simulator uses it to move, the backend uses it to reject waypoints on walls or racks, and the web UI uses it to preview the real path while you draw a route. Paths are cached per start/goal cell, so 1000 robots plan cheaply.
+- **Chaos**: Off / Low / High in the demo bar. Robots stop for obstacles, slow down on sensor faults, fall, and drop their connection at random, and their speed varies per leg, so no two runs look the same. Every incident is a normal event in the feed and the database.
+- **Sim speed**: 1/2/5/10× makes the whole simulation run faster, so a robot's route and missions are easy to follow in a short demo.
+- **Trail**: the selected robot's trail covers the last 2 minutes on the floor being shown and fades with age, so an old trip to the dock does not look like the current path.
+- **Removed robots stay removed**: when the fleet shrinks under packet loss or latency, late telemetry from removed robots still goes into history but no longer brings them back to the live view, and every resize also clears offline robots the simulator no longer runs.
 
 ## Design highlights (summary; details in `docs/protocol.md`)
 

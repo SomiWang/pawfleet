@@ -10,6 +10,7 @@
     "ts": { "$ref": "common.schema.json#/$defs/timestampMs" },
     "seq": { "type": "integer", "minimum": 0, "description": "Monotonically increasing since robot boot (not reset on reconnect); the backend estimates packet loss from the seq span" },
     "pos": { "$ref": "common.schema.json#/$defs/point" },
+    "floor": { "type": "integer", "minimum": 1, "maximum": 99, "description": "Floor number, 1 = ground floor (absent means 1)" },
     "heading": { "type": "number", "minimum": 0, "exclusiveMaximum": 360, "description": "Degrees, 0 = facing right (+x)" },
     "battery": { "type": "number", "minimum": 0, "maximum": 100 },
     "speed": { "type": "number", "minimum": 0 },

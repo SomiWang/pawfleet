@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { DEFAULT_COMMAND_TTL_MS, ROBOT_ID_RE, type Point } from '@pawfleet/protocol';
-import { insideSite } from '@pawfleet/protocol/site';
+import { DEFAULT_FLOOR, FLOORS, isFloor } from '@pawfleet/protocol/site';
+import { isWalkable } from '@pawfleet/protocol/nav';
 import {
   MISSION_MAX_WAYPOINTS,
   type AssignMissionResponse,
@@ -14,12 +15,13 @@ import { UUID_RE } from '../missions/missionEvents.ts';
 
 const MAX_ASSIGN = 500;
 
-const MISSION_COLUMNS = `id, name, waypoints, loop, (extract(epoch FROM created_at) * 1000)::bigint AS "createdAt"`;
+const MISSION_COLUMNS = `id, name, floor, waypoints, loop, (extract(epoch FROM created_at) * 1000)::bigint AS "createdAt"`;
 
 function toMission(r: Record<string, unknown>): MissionView {
   return {
     id: r.id as string,
     name: r.name as string,
+    floor: Number(r.floor),
     waypoints: r.waypoints as Point[],
     loop: r.loop as boolean,
     createdAt: Number(r.createdAt),
@@ -55,6 +57,9 @@ export function validateMission(body: unknown): string | null {
   if (!b || typeof b !== 'object') return 'body must be an object';
   if (typeof b.name !== 'string' || b.name.trim().length === 0 || b.name.length > 80) return 'name must be 1-80 characters';
   if (b.loop !== undefined && typeof b.loop !== 'boolean') return 'loop must be a boolean';
+  const floor = b.floor ?? DEFAULT_FLOOR;
+  if (!isFloor(floor)) return `floor must be one of ${FLOORS.map((f) => f.id).join(', ')}`;
+  const floorName = FLOORS.find((f) => f.id === floor)!.name;
   const w = b.waypoints;
   if (!Array.isArray(w) || w.length === 0 || w.length > MISSION_MAX_WAYPOINTS) {
     return `waypoints must have 1-${MISSION_MAX_WAYPOINTS} points`;
@@ -63,7 +68,7 @@ export function validateMission(body: unknown): string | null {
     if (!p || typeof p.x !== 'number' || typeof p.y !== 'number' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
       return 'each waypoint needs numeric x and y';
     }
-    if (!insideSite(p)) return `waypoint (${p.x}, ${p.y}) is outside the site`;
+    if (!isWalkable(floor, p)) return `waypoint (${p.x}, ${p.y}) is not open floor on ${floorName} (wall, rack or outside)`;
   }
   return null;
 }
@@ -86,8 +91,8 @@ export function registerMissionRoutes(app: FastifyInstance, deps: { db: pg.Pool;
     const b = req.body;
     const waypoints = b.waypoints.map((p) => ({ x: p.x, y: p.y }));
     const { rows } = await db.query(
-      `INSERT INTO missions (name, waypoints, loop) VALUES ($1, $2, $3) RETURNING ${MISSION_COLUMNS}`,
-      [b.name.trim(), JSON.stringify(waypoints), b.loop === true],
+      `INSERT INTO missions (name, floor, waypoints, loop) VALUES ($1, $2, $3, $4) RETURNING ${MISSION_COLUMNS}`,
+      [b.name.trim(), b.floor ?? DEFAULT_FLOOR, JSON.stringify(waypoints), b.loop === true],
     );
     const m = toMission(rows[0]!);
     await db.query(
@@ -127,7 +132,7 @@ export function registerMissionRoutes(app: FastifyInstance, deps: { db: pg.Pool;
     const commands = await issue(
       robots.map((r) => r.id),
       'start_mission',
-      { missionId: m.id, waypoints: m.waypoints, loop: m.loop },
+      { missionId: m.id, waypoints: m.waypoints, loop: m.loop, floor: m.floor },
       DEFAULT_COMMAND_TTL_MS.start_mission,
       req.ip,
       async (client, views) => {

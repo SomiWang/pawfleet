@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Point, RobotEvent } from '@pawfleet/protocol';
 import type { CommandView, ConfigView, RobotInfo, RobotLive, RobotView, ServerMessage } from '@pawfleet/protocol/api';
-import type { Area, Route } from '@pawfleet/protocol/site';
+import type { Area, Elevator, Floor, Obstacle, Route } from '@pawfleet/protocol/site';
 
 export interface SiteData {
   site: { name: string; width: number; height: number };
+  floors: Floor[];
   areas: Area[];
+  obstacles: Obstacle[];
+  elevators: Elevator[];
   routes: Route[];
   docks: Point[];
+  dockFloor: number;
 }
 
 export type ConnState = 'connecting' | 'open' | 'reconnecting';
