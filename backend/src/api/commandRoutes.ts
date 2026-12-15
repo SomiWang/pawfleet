@@ -27,7 +27,7 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
   const robotExists = async (id: string) =>
     (await db.query('SELECT 1 FROM robots WHERE id = $1', [id])).rowCount === 1;
 
-  /** 寫入指令（與稽核紀錄同一個 transaction），然後叫醒派送器 */
+  /** Insert the command (in the same transaction as the audit log), then wake the dispatcher */
   async function issue(
     robotIds: string[],
     type: CommandType,
@@ -48,7 +48,7 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
          RETURNING ${COMMAND_COLUMNS}`,
         [ids, robotIds, type, params, priority, ttlMs],
       );
-      // 使用者帳號在第 5 步（JWT 登入）加入，目前 user_id 為空
+      // User accounts arrive in step 5 (JWT login); user_id is null for now
       await client.query(
         `INSERT INTO audit_log (action, target_type, target_id, detail, ip)
          SELECT 'command.issue', 'robot', u.robot_id, jsonb_build_object('commandId', u.id, 'type', $3::text, 'params', $4::jsonb), $5::inet
@@ -78,7 +78,7 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
     const ttlMs = Math.min(MAX_TTL, Math.max(MIN_TTL, Number(body.ttlMs ?? DEFAULT_COMMAND_TTL_MS[body.type]) || 0));
     const params = body.params ?? {};
 
-    // 用與機器人相同的 JSON Schema 先驗一次，格式錯的指令不進資料庫
+    // Validate with the same JSON Schema the robot uses; malformed commands never reach the database
     const probe: Command = {
       v: 1, commandId: randomUUID(), type: body.type, issuedAt: Date.now(), expiresAt: Date.now() + ttlMs,
       priority: body.type === 'estop' ? 'emergency' : 'normal', attempt: 1,
@@ -91,7 +91,7 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
     return reply.code(202).send(view);
   });
 
-  /** 全隊（或指定多台）急停：每台一個獨立指令，各自追蹤結果 */
+  /** Fleet-wide (or selected robots) e-stop: one independent command per robot, each tracked separately */
   app.post<{ Body: { robotIds?: string[] } }>('/api/fleet/estop', async (req, reply) => {
     let robotIds = req.body?.robotIds;
     if (robotIds !== undefined) {
@@ -126,7 +126,7 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
     return toCommandView(rows[0]);
   });
 
-  /** 指令結果統計（可靠性測試與儀表板用） */
+  /** Command result stats (for the reliability test and dashboards) */
   app.get<{ Querystring: { minutes?: string } }>('/api/commands/stats', async (req) => {
     const minutes = Math.min(1440, Math.max(1, Number(req.query.minutes ?? 10) || 10));
     const { rows } = await db.query(
@@ -149,9 +149,9 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
   });
 
   /**
-   * 修改參數（部分欄位即可）：desired 版本 +1，由派送器發布 retained desired，
-   * 機器人套用後回報同版本的 reported，畫面顯示「同步中 → 已同步／部分被拒絕」。
-   * 這裡只檢查 schema 範圍；個別機型的硬體上限由機器人判斷（例如速度上限 2.0 m/s）。
+   * Update config (partial fields are fine): desired version +1, the dispatcher publishes a retained desired,
+   * the robot applies it and reports the same version as reported; the UI shows "Syncing -> Synced / Partly rejected".
+   * Only the schema ranges are checked here; per-model hardware limits are enforced by the robot (e.g. 2.0 m/s max speed).
    */
   app.put<{ Params: { id: string }; Body: RobotConfig }>('/api/robots/:id/config', async (req, reply) => {
     const { id } = req.params;
@@ -172,7 +172,7 @@ export function registerCommandRoutes(app: FastifyInstance, deps: { db: pg.Pool;
       );
       const { rows } = await client.query<{ version: number }>(
         `UPDATE robot_config SET desired = desired || $2::jsonb,
-                -- 版本要比機器人已回報的還新，否則機器人會當成舊版忽略
+                -- The version must be newer than what the robot already reported, or the robot ignores it as stale
                 desired_version = GREATEST(desired_version, reported_version) + 1,
                 desired_updated_at = now(), desired_sent_at = NULL
          WHERE robot_id = $1 RETURNING desired_version AS version`,

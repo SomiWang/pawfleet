@@ -14,11 +14,11 @@ import {
 import { loadRootEnv } from './env.ts';
 
 /**
- * fleetctl：後端完成前的開發工具，以「後端」身分直接操作 MQTT。
- * 指令下發的重送邏輯和之後後端的指令服務相同，可以先用它驗證模擬器的 ack、去重、到期行為。
+ * fleetctl: a dev tool from before the backend existed; it talks MQTT directly as the "backend".
+ * Its resend logic matches the backend command service, so it can verify the simulator's ack, dedup and expiry behavior on its own.
  *
- *   npm run fleetctl -- watch [robotId]            看所有（或單台）訊息，遙測只顯示摘要
- *   npm run fleetctl -- cmd dog-001 pause          下指令，等 ack，逾時自動重送
+ *   npm run fleetctl -- watch [robotId]            watch all (or one robot's) messages; telemetry shown as a summary
+ *   npm run fleetctl -- cmd dog-001 pause          send a command, wait for acks, resend on timeout
  *   npm run fleetctl -- cmd dog-001 set_speed '{"speed":0.5}'
  *   npm run fleetctl -- config dog-001 '{"patrolSpeed":0.8}'
  */
@@ -51,7 +51,7 @@ switch (sub) {
     await setConfig(args[0], args[1]);
     break;
   default:
-    console.log('用法：fleetctl watch [robotId] | cmd <robotId> <type> [paramsJson] | config <robotId> <configJson>');
+    console.log('Usage: fleetctl watch [robotId] | cmd <robotId> <type> [paramsJson] | config <robotId> <configJson>');
     process.exit(1);
 }
 
@@ -64,7 +64,7 @@ async function watch(robotId?: string): Promise<void> {
   await connected();
   const id = robotId ?? '+';
   await client.subscribeAsync(`fleet/${id}/#`, { qos: 1 });
-  console.log(`watching fleet/${id}/#  (Ctrl+C 結束)`);
+  console.log(`watching fleet/${id}/#  (Ctrl+C to quit)`);
   client.on('message', (topic, payload) => {
     const t = parseTopic(topic);
     if (!t) return;
@@ -82,10 +82,10 @@ async function watch(robotId?: string): Promise<void> {
   await new Promise(() => {});
 }
 
-/** 與後端指令服務相同的邏輯：送出 → 等 ack → 逾時重送（commandId 不變）→ 到期仍無結果即 timed_out */
+/** Same logic as the backend command service: send -> wait for ack -> resend on timeout (same commandId) -> timed_out if still no result at expiry */
 async function sendCommand(robotId: string | undefined, type: CommandType, paramsJson?: string): Promise<void> {
   if (!robotId || !type) throw new Error('cmd <robotId> <type> [paramsJson]');
-  if (!(type in DEFAULT_COMMAND_TTL_MS)) throw new Error(`未知指令 ${type}`);
+  if (!(type in DEFAULT_COMMAND_TTL_MS)) throw new Error(`Unknown command ${type}`);
   await connected();
 
   const now = Date.now();
@@ -125,7 +125,7 @@ async function sendCommand(robotId: string | undefined, type: CommandType, param
         `${elapsed()} ← ack ${ack.status}${ack.reason ? ` (${ack.reason})` : ''}${ack.duplicate ? ' [duplicate]' : ''}`,
       );
       if (ack.status === 'received') {
-        // 已送達：不必再重送，改成只等結果
+        // Delivered: no more resends, just wait for the result
         clearTimeout(timer);
         timer = setTimeout(() => done('timed_out'), Math.max(0, cmd.expiresAt - Date.now()));
       }
@@ -137,14 +137,14 @@ async function sendCommand(robotId: string | undefined, type: CommandType, param
 
   console.log(
     result === 'timed_out'
-      ? `結果：timed_out（嘗試 ${cmd.attempt} 次）`
-      : `結果：${result.status}${result.reason ? ` / ${result.reason}` : ''}（嘗試 ${cmd.attempt} 次）`,
+      ? `Result: timed_out (${cmd.attempt} attempts)`
+      : `Result: ${result.status}${result.reason ? ` / ${result.reason}` : ''} (${cmd.attempt} attempts)`,
   );
   await client.endAsync();
   process.exit(result === 'timed_out' || result.status !== 'completed' ? 2 : 0);
 }
 
-/** desired 版本號 = 目前 retained desired 的版本 + 1，然後等機器人回報同一版本的 reported */
+/** desired version = current retained desired version + 1, then wait for the robot to report the same version */
 async function setConfig(robotId: string | undefined, configJson?: string): Promise<void> {
   if (!robotId || !configJson) throw new Error('config <robotId> <configJson>');
   await connected();
@@ -183,7 +183,7 @@ async function setConfig(robotId: string | undefined, configJson?: string): Prom
   console.log(`${elapsed()} → desired v${desired.version} ${JSON.stringify(desired.config)}`);
   await client.publishAsync(topics.configDesired(robotId), JSON.stringify(desired), { qos: 1, retain: true });
   const r = await reported;
-  if (!r) console.log('10 秒內沒有收到同版本的 reported（機器人離線？之後上線時會自動拿到 retained desired）');
+  if (!r) console.log('No reported config with the same version within 10 s (robot offline? It will get the retained desired when it comes online)');
   else
     console.log(
       `${elapsed()} ← reported v${r.version} ${JSON.stringify(r.config)}${r.rejected ? ` rejected=${r.rejected.join(',')}` : ''}`,

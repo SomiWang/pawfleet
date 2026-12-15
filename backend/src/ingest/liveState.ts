@@ -17,12 +17,12 @@ export function emptyLive(id: string, now: number): RobotLive {
   };
 }
 
-/** 套用一筆遙測。回傳 false 表示是過時的資料（亂序到達），不更新 */
+/** Apply one telemetry sample. Returns false for stale data (arrived out of order), which is not applied */
 export function applyTelemetry(live: RobotLive, t: Telemetry, receivedAt: number): boolean {
   if (live.ts !== null && t.ts < live.ts) return false;
   live.ts = t.ts;
   live.lastSeen = receivedAt;
-  live.online = true; // 有遙測就代表在線（status 與 telemetry 在不同 topic，到達順序不保證）
+  live.online = true; // telemetry means online (status and telemetry use different topics, so arrival order is not guaranteed)
   live.state = t.state;
   live.pos = t.pos;
   live.heading = t.heading;

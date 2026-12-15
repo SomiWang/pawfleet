@@ -1,6 +1,6 @@
 /**
- * 派送器整合測試：接真的 PostgreSQL（docker compose 的 db 裡另建 pawfleet_test 資料庫），MQTT 與 Redis 用假的。
- * 資料庫連不上時整組跳過。
+ * Dispatcher integration test: uses a real PostgreSQL (a separate pawfleet_test database in the docker compose db), with fake MQTT and Redis.
+ * The whole suite is skipped when the database is unreachable.
  */
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -10,10 +10,10 @@ import { config } from '../src/config.ts';
 import { CommandDispatcher } from '../src/commands/dispatcher.ts';
 import { migrate } from '../src/db/migrate.ts';
 
-// 用獨立的測試資料庫，避免和正在跑的後端（它的派送器也會掃 commands）互相干擾
+// Use a separate test database so the running backend (whose dispatcher also scans commands) does not interfere
 const admin = new pg.Pool({ connectionString: config.db.connectionString, max: 1 });
 const reachable = await admin.query('SELECT 1').then(() => true, () => false);
-if (reachable) await admin.query('CREATE DATABASE pawfleet_test').catch(() => {}); // 已存在就沿用
+if (reachable) await admin.query('CREATE DATABASE pawfleet_test').catch(() => {}); // reuse it if it already exists
 await admin.end();
 const testUrl = new URL(config.db.connectionString);
 testUrl.pathname = '/pawfleet_test';
@@ -44,7 +44,7 @@ const ack = (commandId: string, s: 'received' | 'completed' | 'rejected', extra:
   v: 1 as const, robotId: ROBOT, commandId, status: s, ts: Date.now(), ...extra,
 });
 
-describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
+describe.skipIf(!reachable)('CommandDispatcher (integration)', () => {
   let d: CommandDispatcher;
   beforeAll(async () => {
     await migrate(db, () => {});
@@ -60,7 +60,7 @@ describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
     await db.end();
   });
 
-  it('queued → sent → received → completed；同一輪不會重送', async () => {
+  it('queued -> sent -> received -> completed; no resend within the same round', async () => {
     const id = await insert();
     await d.tick();
     expect(await status(id)).toMatchObject({ status: 'sent', attempts: 1 });
@@ -68,7 +68,7 @@ describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
     expect(published[0]).toMatchObject({ topic: `fleet/${ROBOT}/cmd`, msg: { commandId: id, attempt: 1, type: 'pause' } });
 
     await d.tick();
-    expect(published).toHaveLength(1); // 還沒到重送間隔
+    expect(published).toHaveLength(1); // retry interval not reached yet
 
     await d.handleAck(ROBOT, ack(id, 'received'));
     expect((await status(id)).status).toBe('received');
@@ -76,7 +76,7 @@ describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
     expect((await status(id)).status).toBe('completed');
   });
 
-  it('沒收到 ack 就在重送間隔後重送，commandId 不變、attempt 遞增', async () => {
+  it('resends after the retry interval when no ack arrives, same commandId, attempt increments', async () => {
     const id = await insert();
     await d.tick();
     await db.query(`UPDATE commands SET last_sent_at = now() - interval '3 s' WHERE id = $1`, [id]);
@@ -84,7 +84,7 @@ describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
     expect(published.map((p) => [p.msg.commandId, p.msg.attempt])).toEqual([[id, 1], [id, 2]]);
   });
 
-  it('急停優先送出，重送間隔較短', async () => {
+  it('e-stop is sent first with a shorter retry interval', async () => {
     const normal = await insert('pause');
     const estop = await insert('estop', 60_000, 'emergency');
     await d.tick();
@@ -94,7 +94,7 @@ describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
     expect(published.slice(2).map((p) => p.msg.commandId)).toEqual([estop]);
   });
 
-  it('重複的結果 ack 只記數，不改變狀態', async () => {
+  it('a duplicate result ack is only counted and does not change the status', async () => {
     const id = await insert();
     await d.tick();
     await d.handleAck(ROBOT, ack(id, 'completed'));
@@ -102,19 +102,19 @@ describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
     expect(await status(id)).toMatchObject({ status: 'completed', duplicate_acks: 1 });
   });
 
-  it('別台機器狗回的 ack 不會改到這個指令', async () => {
+  it('an ack from another robot does not touch this command', async () => {
     const id = await insert();
     await d.tick();
     await d.handleAck('someone-else', { ...ack(id, 'completed'), robotId: 'someone-else' });
     expect((await status(id)).status).toBe('sent');
   });
 
-  it('過期後還有 10 秒問結果，之後才 timed_out；逾時後到的真實結果仍會被採用', async () => {
+  it('asks for the result for 10 s after expiry before timed_out; a real result arriving after the timeout is still accepted', async () => {
     const id = await insert('pause', 1000);
     await d.tick();
     await db.query(`UPDATE commands SET expires_at = now() - interval '5 s', last_sent_at = now() - interval '3 s' WHERE id = $1`, [id]);
     await d.tick();
-    expect(await status(id)).toMatchObject({ status: 'sent', attempts: 2 }); // 寬限期內繼續問
+    expect(await status(id)).toMatchObject({ status: 'sent', attempts: 2 }); // keep asking during the grace period
     await db.query(`UPDATE commands SET expires_at = now() - interval '11 s' WHERE id = $1`, [id]);
     await d.tick();
     expect((await status(id)).status).toBe('timed_out');
@@ -122,7 +122,7 @@ describe.skipIf(!reachable)('CommandDispatcher（整合）', () => {
     expect((await status(id)).status).toBe('completed');
   });
 
-  it('rejected 的原因會記下來', async () => {
+  it('records the rejection reason', async () => {
     const id = await insert();
     await d.tick();
     await d.handleAck(ROBOT, ack(id, 'rejected', { reason: 'invalid_state' }));

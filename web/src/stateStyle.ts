@@ -4,16 +4,16 @@ import { STALE_AFTER_MS, type RobotLive } from '@pawfleet/protocol/api';
 export type DisplayState = RobotState | 'offline' | 'stale' | 'unknown';
 
 export const STATE_LABEL: Record<DisplayState, string> = {
-  patrolling: '巡檢中',
-  returning: '返航中',
-  charging: '充電中',
-  idle: '待命',
-  paused: '暫停',
-  estopped: '急停',
-  fault: '異常',
-  offline: '離線',
-  stale: '失聯',
-  unknown: '未知',
+  patrolling: 'Patrolling',
+  returning: 'Returning',
+  charging: 'Charging',
+  idle: 'Idle',
+  paused: 'Paused',
+  estopped: 'E-stopped',
+  fault: 'Fault',
+  offline: 'Offline',
+  stale: 'Stale',
+  unknown: 'Unknown',
 };
 
 export const STATE_COLOR: Record<DisplayState, string> = {
@@ -29,7 +29,7 @@ export const STATE_COLOR: Record<DisplayState, string> = {
   unknown: '#b8bfca',
 };
 
-/** 把後端的即時狀態轉成畫面要顯示的狀態；serverNow 已校正時鐘差 */
+/** Convert backend live state into the state shown on screen; serverNow is already corrected for clock skew */
 export function displayState(live: RobotLive | null | undefined, serverNow: number): DisplayState {
   if (!live) return 'unknown';
   if (!live.online) return 'offline';

@@ -8,28 +8,28 @@ import { Reservoir } from '../lib/metrics.ts';
 import { COMMAND_COLUMNS, CONFIG_COLUMNS, toCommandView, toConfigView } from './commandStore.ts';
 
 /**
- * 過了有效期之後，再繼續重送一段時間來「問結果」。
- * 機器人先去重再判斷到期：執行過的指令會重發當時的結果，沒收到過的則回 rejected/expired（確定沒執行）。
- * 這樣 timed_out 只代表「這段時間完全聯絡不到機器狗，結果未知」，不會把其實已執行的指令誤判為逾時。
+ * After expiry, keep resending for a while to "ask for the result".
+ * The robot dedups before checking expiry: a command it already ran gets its original result resent; one it never saw is answered rejected/expired (definitely not run).
+ * So timed_out only means "the robot was unreachable the whole time and the outcome is unknown"; an executed command is never misreported as timed out.
  */
 const RESULT_GRACE_MS = 10_000;
 
 type Log = { info: (o: object | string, m?: string) => void; error: (o: object | string, m?: string) => void };
 
 /**
- * 指令派送器（跑在有 MQTT 連線的 ingest 角色）。資料庫是唯一的事實來源：
+ * Command dispatcher (runs in the ingest role, which holds the MQTT connection). The database is the single source of truth:
  *
- *   API 寫入 commands（queued）→ 透過 Redis 叫醒派送器
- *   派送器每 250 ms 掃描「該送或該重送」的指令 → 發布到 fleet/{id}/cmd
- *   ack 進來 → 更新狀態（received → completed／failed／rejected）
- *   過了 expiresAt 還沒有結果 → 繼續重送 10 秒問結果，仍聯絡不到才 timed_out
+ *   API inserts into commands (queued) -> wakes the dispatcher through Redis
+ *   every 250 ms the dispatcher scans for commands due to send or resend -> publishes to fleet/{id}/cmd
+ *   ack arrives -> status update (received -> completed / failed / rejected)
+ *   no result by expiresAt -> keep resending for 10 s to ask for the result; still unreachable -> timed_out
  *
- * 掃描用 FOR UPDATE SKIP LOCKED，多個實例同時跑也不會重複發送同一輪；
- * 後端重啟後，未完成的指令會被下一個實例接手繼續重送。
+ * The scan uses FOR UPDATE SKIP LOCKED, so several instances never send the same round twice;
+ * after a backend restart, unfinished commands are picked up and resent by the next instance.
  *
- * 機器人以 commandId 去重，所以「重送」永遠安全：
- * - 還沒收到 received：每 2 秒（急停 0.5 秒）重送
- * - 收到 received 但結果 ack 遲遲沒來（可能掉了）：每 2 秒重送一次，機器人會重發上次的結果
+ * Robots dedup by commandId, so resending is always safe:
+ * - no received yet: resend every 2 s (0.5 s for e-stop)
+ * - received but the result ack never came (maybe lost): resend every 2 s and the robot resends its last result
  */
 export class CommandDispatcher {
   private timer: NodeJS.Timeout | null = null;
@@ -38,7 +38,7 @@ export class CommandDispatcher {
   private rerun = false;
 
   readonly stats = { published: 0, retries: 0, acks: 0, duplicateAcks: 0, timedOut: 0, configPublished: 0 };
-  /** 下指令 → 收到結果（completed／rejected／failed）的時間 */
+  /** Time from sending a command to receiving its result (completed / rejected / failed) */
   readonly roundTrip = new Reservoir(5000);
 
   constructor(
@@ -60,7 +60,7 @@ export class CommandDispatcher {
     await this.tick();
   }
 
-  /** 一輪：先判定逾時，再送出該送的。同時間只跑一輪，期間又被叫醒就結束後再跑一次 */
+  /** One round: mark timeouts first, then send what is due. Only one round runs at a time; a wake-up during a round triggers one more round afterwards */
   async tick(): Promise<void> {
     if (this.running) {
       this.rerun = true;
@@ -119,7 +119,7 @@ export class CommandDispatcher {
       this.stats.published++;
       if (c.attempts > 1) this.stats.retries++;
     }
-    // 只有第一次送出（queued → sent）才需要通知畫面；重送只是次數加一
+    // Only the first send (queued -> sent) needs a UI update; a resend just bumps the attempt count
     await this.broadcast(views.filter((c) => c.attempts === 1));
   }
 
@@ -135,7 +135,7 @@ export class CommandDispatcher {
     await this.broadcast(rows.map(toCommandView));
   }
 
-  /** ingest 收到 cmd/ack 時呼叫 */
+  /** Called by ingest when a cmd/ack arrives */
   async handleAck(robotId: string, ack: CommandAck): Promise<void> {
     this.stats.acks++;
     let rows: unknown[] = [];
@@ -147,7 +147,7 @@ export class CommandDispatcher {
         [ack.commandId, robotId],
       ));
     } else if (TERMINAL_ACK.has(ack.status)) {
-      // 逾時之後才到的真實結果也接受：以機器人實際回報為準
+      // A real result arriving after the timeout is still accepted: what the robot reports wins
       ({ rows } = await this.db.query(
         `UPDATE commands SET status = $3::command_status, reject_reason = $4, finished_at = now(),
                 received_at = COALESCE(received_at, now())
@@ -157,7 +157,7 @@ export class CommandDispatcher {
       ));
     }
     if (rows.length === 0) {
-      // 重複的 ack（例如重送後機器人重發結果）：只記數
+      // Duplicate ack (e.g. the robot resent its result after a resend): just count it
       this.stats.duplicateAcks++;
       await this.db.query('UPDATE commands SET duplicate_acks = duplicate_acks + 1 WHERE id = $1 AND robot_id = $2', [
         ack.commandId,
@@ -171,8 +171,8 @@ export class CommandDispatcher {
   }
 
   /**
-   * 參數下發：desired 比 reported 新、而且還沒發布過或太久沒回應，就發布 retained desired。
-   * 機器人離線時只發一次（retained，上線就會拿到），不反覆重送。
+   * Config delivery: if desired is newer than reported and has not been published yet, or got no response for too long, publish a retained desired.
+   * While the robot is offline, publish only once (it is retained, so the robot gets it when it connects); no repeated resends.
    */
   private async syncConfig(): Promise<void> {
     const client = await this.db.connect();
@@ -224,7 +224,7 @@ export class CommandDispatcher {
   }
 }
 
-/** API 端：config 變更後發布給畫面 */
+/** API side: publish config changes to the UI */
 export async function publishConfig(db: pg.Pool, redis: Redis, robotId: string): Promise<void> {
   const { rows } = await db.query(`SELECT ${CONFIG_COLUMNS} FROM robot_config WHERE robot_id = $1`, [robotId]);
   if (rows[0]) await redis.publish(REDIS_KEYS.configChannel, JSON.stringify(toConfigView(rows[0])));

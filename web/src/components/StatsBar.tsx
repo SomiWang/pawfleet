@@ -27,7 +27,7 @@ export function StatsBar({
           {online}
           <small>/{robots.length}</small>
         </span>
-        <span className="stat-label">在線</span>
+        <span className="stat-label">Online</span>
       </button>
       {SHOWN.filter((s) => counts.get(s)).map((s) => (
         <button

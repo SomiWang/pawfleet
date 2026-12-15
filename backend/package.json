@@ -2,7 +2,7 @@
   "name": "@pawfleet/backend",
   "version": "0.1.0",
   "private": true,
-  "description": "PawFleet 後端：MQTT 遙測接收、REST API、WebSocket 即時推播",
+  "description": "PawFleet backend: MQTT telemetry ingest, REST API, WebSocket live push",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",

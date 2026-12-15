@@ -15,8 +15,8 @@ interface Props {
 }
 
 /**
- * 廠區平面圖（SVG，單位公尺，與機器人座標同一個座標系）。
- * 推播每 500 ms 一次，標記用 CSS transition 補間，看起來是連續移動。
+ * Site floor plan (SVG in meters, same coordinate system as the robots).
+ * Pushes arrive every 500 ms; markers are tweened with CSS transitions so movement looks continuous.
  */
 export function FleetMap({ site, robots, info, selected, onSelect, serverNow, showRoutes }: Props) {
   const { width, height } = site.site;
@@ -27,7 +27,7 @@ export function FleetMap({ site, robots, info, selected, onSelect, serverNow, sh
       className="fleet-map"
       viewBox={`-2 -2 ${width + 4} ${height + 4}`}
       role="img"
-      aria-label={`${site.site.name}平面圖`}
+      aria-label={`${site.site.name} floor plan`}
       onClick={() => onSelect(null)}
     >
       <Background site={site} showRoutes={showRoutes} />
@@ -120,7 +120,7 @@ const RobotMarker = memo(function RobotMarker({
   );
 });
 
-/** 選取的機器狗：先載入最近 5 分鐘軌跡，再接上即時位置 */
+/** Selected robot: load the last 5 minutes of track first, then follow live positions */
 function useTrail(id: string | null, live: RobotLive | null): Point[] {
   const [trail, setTrail] = useState<Point[]>([]);
   useEffect(() => {

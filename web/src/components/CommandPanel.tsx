@@ -4,32 +4,32 @@ import type { CommandView, RobotLive } from '@pawfleet/protocol/api';
 import { api } from '../api.ts';
 
 const COMMAND_LABEL: Record<CommandType, string> = {
-  pause: '暫停',
-  resume: '繼續',
-  return_to_dock: '返航充電',
-  estop: '急停',
-  release_estop: '解除急停',
-  set_speed: '設定速度',
-  start_mission: '開始任務',
-  cancel_mission: '取消任務',
+  pause: 'Pause',
+  resume: 'Resume',
+  return_to_dock: 'Return to dock',
+  estop: 'E-stop',
+  release_estop: 'Release e-stop',
+  set_speed: 'Set speed',
+  start_mission: 'Start mission',
+  cancel_mission: 'Cancel mission',
 };
 
 const STATUS_LABEL: Record<CommandView['status'], string> = {
-  queued: '排隊中',
-  sent: '已送出',
-  received: '機器狗已收到',
-  completed: '完成',
-  failed: '失敗',
-  rejected: '被拒絕',
-  timed_out: '逾時',
+  queued: 'Queued',
+  sent: 'Sent',
+  received: 'Received by robot',
+  completed: 'Completed',
+  failed: 'Failed',
+  rejected: 'Rejected',
+  timed_out: 'Timed out',
 };
 
 const REASON_LABEL: Record<string, string> = {
-  expired: '送達時已過期',
-  invalid_state: '目前狀態不能執行',
-  estopped: '急停中',
-  invalid_params: '參數超出機器狗允許範圍',
-  unknown_command: '機器狗不支援',
+  expired: 'Expired on arrival',
+  invalid_state: 'Not allowed in current state',
+  estopped: 'E-stopped',
+  invalid_params: 'Params outside robot limits',
+  unknown_command: 'Not supported by robot',
 };
 
 const BUTTONS: CommandType[] = ['pause', 'resume', 'return_to_dock', 'cancel_mission'];
@@ -46,7 +46,7 @@ export function CommandPanel({
   const [error, setError] = useState<string | null>(null);
   const [speed, setSpeed] = useState(1.0);
 
-  // 選到一台就載入它的指令歷史，之後靠 WebSocket 更新
+  // Load the selected robot's command history, then keep it updated over WebSocket
   useEffect(() => {
     setError(null);
     void api.listCommands(robot.id).then(upsertCommands).catch(() => {});
@@ -75,16 +75,16 @@ export function CommandPanel({
 
   return (
     <div className="command-panel">
-      <h3>遠端指令</h3>
-      {!robot.online && <p className="warn">機器狗離線中：指令會排隊，上線後送達；超過有效期就判定逾時。</p>}
+      <h3>Remote commands</h3>
+      {!robot.online && <p className="warn">Robot is offline: commands are queued and delivered when it reconnects; past their validity they time out.</p>}
 
       {estopped ? (
         <button className="btn btn-release" disabled={!robot.online} onClick={() => void send('release_estop')}>
-          解除急停
+          Release e-stop
         </button>
       ) : (
         <button className="btn btn-estop" onClick={() => void send('estop')}>
-          急停
+          E-stop
         </button>
       )}
 
@@ -97,7 +97,7 @@ export function CommandPanel({
       </div>
 
       <div className="speed-row">
-        <label htmlFor="speed">速度</label>
+        <label htmlFor="speed">Speed</label>
         <input
           id="speed"
           type="range"
@@ -109,10 +109,10 @@ export function CommandPanel({
         />
         <span className="speed-value">{speed.toFixed(1)} m/s</span>
         <button className="btn" disabled={!can('set_speed')} onClick={() => void send('set_speed', { speed })}>
-          套用
+          Apply
         </button>
       </div>
-      {speed > 2 && <p className="hint-inline">這個型號上限 2.0 m/s，超過會被機器狗拒絕（可用來展示）。</p>}
+      {speed > 2 && <p className="hint-inline">This model is capped at 2.0 m/s; the robot rejects anything higher (useful for demos).</p>}
 
       {error && <p className="error">{error}</p>}
 
@@ -120,7 +120,7 @@ export function CommandPanel({
         {list.map((c) => (
           <CommandRow key={c.id} c={c} />
         ))}
-        {list.length === 0 && <li className="muted empty">還沒有指令</li>}
+        {list.length === 0 && <li className="muted empty">No commands yet</li>}
       </ol>
     </div>
   );
@@ -130,9 +130,9 @@ function CommandRow({ c }: { c: CommandView }) {
   const done = c.finishedAt !== null;
   const latency = (t: number | null) => (t === null ? null : `${Math.max(0, t - c.issuedAt)} ms`);
   const steps: Array<[string, string | null, boolean]> = [
-    ['送出', c.lastSentAt ? (c.attempts > 1 ? `第 ${c.attempts} 次` : '') : null, c.attempts > 0],
-    ['收到', latency(c.receivedAt), c.receivedAt !== null],
-    [done ? STATUS_LABEL[c.status] : '結果', done ? latency(c.finishedAt) : null, done],
+    ['Sent', c.lastSentAt ? (c.attempts > 1 ? `attempt ${c.attempts}` : '') : null, c.attempts > 0],
+    ['Received', latency(c.receivedAt), c.receivedAt !== null],
+    [done ? STATUS_LABEL[c.status] : 'Result', done ? latency(c.finishedAt) : null, done],
   ];
   return (
     <li className={`command st-${c.status}`}>
@@ -144,7 +144,7 @@ function CommandRow({ c }: { c: CommandView }) {
         <span className={`chip st-${c.status}`}>{STATUS_LABEL[c.status]}</span>
         <time>{new Date(c.issuedAt).toLocaleTimeString('zh-TW', { hour12: false })}</time>
       </div>
-      <div className="timeline" aria-label="指令進度">
+      <div className="timeline" aria-label="Command progress">
         {steps.map(([label, detail, reached], i) => (
           <span key={i} className={`step${reached ? ' reached' : ''}`}>
             {label}

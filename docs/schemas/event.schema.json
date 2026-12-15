@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pawfleet.dev/schemas/event.schema.json",
-  "title": "fleet/{robotId}/event（QoS 1）",
-  "description": "QoS 1 可能重複送達，後端以 eventId 去重",
+  "title": "fleet/{robotId}/event (QoS 1)",
+  "description": "QoS 1 may deliver duplicates; the backend dedups by eventId",
   "type": "object",
   "required": ["v", "robotId", "eventId", "ts", "type", "severity"],
   "properties": {

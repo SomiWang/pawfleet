@@ -2,7 +2,7 @@
   "name": "@pawfleet/simulator",
   "version": "0.1.0",
   "private": true,
-  "description": "機器狗車隊模擬器：每台機器狗一條 MQTT 連線，可注入掉封包、延遲、斷線",
+  "description": "Robot dog fleet simulator: one MQTT connection per robot, with injectable packet loss, latency and disconnects",
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",

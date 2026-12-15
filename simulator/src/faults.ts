@@ -1,13 +1,13 @@
 /**
- * 故障注入設定，可在執行中透過控制 API 調整（見 control.ts），
- * 面試展示時可以現場「開啟 20% 掉封包」。
+ * Fault injection settings, adjustable at runtime through the control API (see control.ts),
+ * so a demo can "turn on 20% packet loss" live.
  */
 export interface FaultSettings {
-  /** 收發訊息時隨機丟掉的比例 0～1（模擬應用層看到的掉封包） */
+  /** Fraction of messages dropped at random on send/receive, 0-1 (packet loss as seen by the application layer) */
   dropRate: number;
-  /** 每則訊息額外延遲的上限（毫秒），實際延遲為 0～latencyMs 隨機 */
+  /** Max extra latency per message (ms); actual latency is random between 0 and latencyMs */
   latencyMs: number;
-  /** 每台機器狗每分鐘突然斷線的機率 0～1（不送 DISCONNECT，觸發 Last Will） */
+  /** Chance per robot per minute of a sudden disconnect, 0-1 (no DISCONNECT sent, triggers the Last Will) */
   disconnectRatePerMin: number;
 }
 

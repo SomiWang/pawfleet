@@ -1,4 +1,4 @@
-/** 固定容量的 LRU，用 Map 的插入順序實作。用來記住最近處理過的 commandId。 */
+/** Fixed-capacity LRU using Map insertion order. Remembers recently handled commandIds. */
 export class Lru<K, V> {
   private readonly map = new Map<K, V>();
   constructor(private readonly capacity: number) {}

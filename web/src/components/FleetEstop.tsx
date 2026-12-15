@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CommandView } from '@pawfleet/protocol/api';
 import { api } from '../api.ts';
 
-/** 全隊急停：按一次進入確認狀態，5 秒內再按一次才送出（不用瀏覽器的 confirm 對話框） */
+/** Fleet e-stop: the first click arms it, a second click within 5 s sends it (no browser confirm dialog) */
 export function FleetEstop({ upsertCommands }: { upsertCommands: (list: CommandView[]) => void }) {
   const [armed, setArmed] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -24,9 +24,9 @@ export function FleetEstop({ upsertCommands }: { upsertCommands: (list: CommandV
     try {
       const list = await api.fleetEstop();
       upsertCommands(list);
-      setResult(`已對 ${list.length} 台送出急停`);
+      setResult(`E-stop sent to ${list.length} robots`);
     } catch (err) {
-      setResult(`失敗：${(err as Error).message}`);
+      setResult(`Failed: ${(err as Error).message}`);
     }
   };
 
@@ -36,15 +36,15 @@ export function FleetEstop({ upsertCommands }: { upsertCommands: (list: CommandV
       {armed ? (
         <>
           <button className="btn btn-estop small" onClick={() => void fire()}>
-            確定全隊急停
+            Confirm fleet e-stop
           </button>
           <button className="btn small" onClick={() => setArmed(false)}>
-            取消
+            Cancel
           </button>
         </>
       ) : (
         <button className="btn btn-estop-outline small" onClick={() => setArmed(true)}>
-          全隊急停
+          Fleet e-stop
         </button>
       )}
     </div>

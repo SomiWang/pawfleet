@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pawfleet.dev/schemas/status.schema.json",
-  "title": "fleet/{robotId}/status（QoS 1，retained）",
-  "description": "上線時由機器人發布 online=true；斷線時由 broker 代發 Last Will（online=false, reason=lwt）",
+  "title": "fleet/{robotId}/status (QoS 1, retained)",
+  "description": "The robot publishes online=true when it connects; on disconnect the broker publishes the Last Will (online=false, reason=lwt)",
   "type": "object",
   "required": ["v", "robotId", "online", "reason"],
   "properties": {
@@ -10,7 +10,7 @@
     "robotId": { "$ref": "common.schema.json#/$defs/robotId" },
     "online": { "type": "boolean" },
     "reason": { "enum": ["connected", "graceful", "lwt"] },
-    "ts": { "$ref": "common.schema.json#/$defs/timestampMs", "description": "Last Will 是連線時預先寫好的，ts 為連線時間，不代表斷線時間；斷線時間以後端收到的時間為準" },
+    "ts": { "$ref": "common.schema.json#/$defs/timestampMs", "description": "The Last Will is prepared at connect time, so ts is the connect time, not the disconnect time; the disconnect time is when the backend received it" },
     "model": { "type": "string" },
     "firmware": { "type": "string" }
   },

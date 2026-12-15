@@ -20,9 +20,9 @@ import { insideSite } from '@pawfleet/protocol/site';
 import { Lru } from './lru.ts';
 
 /**
- * 一台機器狗的行為模型（純邏輯，不碰網路）。
- * 網路層（agent.ts）把收到的訊息丟進來，再把這裡產生的訊息送出去；
- * 這樣指令去重、到期、狀態轉換都能用單元測試驗證。
+ * Behavior model of one robot dog (pure logic, no networking).
+ * The network layer (agent.ts) feeds received messages in and sends out the messages produced here,
+ * so command dedup, expiry and state transitions can all be unit tested.
  */
 
 export interface RobotOutput {
@@ -37,7 +37,7 @@ export interface Mission {
   loop: boolean;
 }
 
-/** 這個型號的硬體限制；超出的 desired 參數會被拒絕（列在 reported.rejected） */
+/** Hardware limits of this model; desired config beyond them is rejected (listed in reported.rejected) */
 export const HARDWARE_LIMITS = {
   patrolSpeed: { min: 0.1, max: 2.0 },
   returnBatteryThreshold: { min: 5, max: 80 },
@@ -55,16 +55,16 @@ export interface RobotOptions {
   dock: Point;
   start?: Point;
   battery?: number;
-  /** 電量消耗倍率，展示時調高可以更快看到自動返航 */
+  /** Battery drain multiplier; raise it in demos to see auto-return sooner */
   drainMultiplier?: number;
-  /** 每小時跌倒機率（每台） */
+  /** Chance of falling per hour (per robot) */
   fallRatePerHour?: number;
   rng?: () => number;
   model?: string;
   firmware?: string;
 }
 
-const DRAIN_PER_SEC_MOVING = 0.05; // %/s，滿電約可巡檢 33 分鐘
+const DRAIN_PER_SEC_MOVING = 0.05; // %/s, about 33 minutes of patrol on a full charge
 const DRAIN_PER_SEC_IDLE = 0.005;
 const CHARGE_PER_SEC = 0.5;
 const ARRIVE_EPS = 0.15; // m
@@ -86,9 +86,9 @@ export class RobotModel {
 
   mission: Mission | null = null;
   waypointIndex = 0;
-  /** 低電量返航時記住任務，充飽後自動繼續 */
+  /** Mission remembered when returning on low battery; resumed automatically once charged */
   private resumeMissionAfterCharge = false;
-  /** paused／fault 之前的狀態，resume 或恢復時回去 */
+  /** State before paused / fault, restored on resume or recovery */
   private stateBeforeInterrupt: RobotState = 'idle';
   private speedOverride: number | null = null;
   private lowBatteryReported = false;
@@ -98,10 +98,10 @@ export class RobotModel {
   configVersion = 0;
   private configRejected: string[] = [];
 
-  /** 指令統計：executed 是真正執行（completed）的次數，duplicates 是被去重擋下的重送 */
+  /** Command stats: executed counts real executions (completed), duplicates counts resends blocked by dedup */
   readonly commandCounters = { executed: 0, duplicates: 0, expired: 0, rejected: 0 };
 
-  /** 最近處理過的指令 → 最後送出的 ack 狀態（去重用） */
+  /** Recently handled commands -> last ack status sent (for dedup) */
   private readonly processed = new Lru<string, { status: AckStatus; reason?: AckReason }>(1000);
 
   private readonly dock: Point;
@@ -121,9 +121,9 @@ export class RobotModel {
     this.firmware = opts.firmware ?? '0.1.0';
   }
 
-  // ─── 時間推進 ────────────────────────────────────────
+  // ─── Time ───────────────────────────────────────────
 
-  /** 推進 dtMs 毫秒的物理與電量 */
+  /** Advance physics and battery by dtMs milliseconds */
   tick(dtMs: number, now: number): void {
     const dt = dtMs / 1000;
 
@@ -241,7 +241,7 @@ export class RobotModel {
     this.state = 'returning';
   }
 
-  // ─── 遙測 ────────────────────────────────────────────
+  // ─── Telemetry ──────────────────────────────────────
 
   telemetry(now: number): Telemetry {
     return {
@@ -259,10 +259,10 @@ export class RobotModel {
     };
   }
 
-  // ─── 指令 ────────────────────────────────────────────
+  // ─── Commands ───────────────────────────────────────
 
   handleCommand(cmd: Command, now: number): void {
-    // 1. 去重：同一個 commandId 不執行第二次，只重發上次的結果
+    // 1. Dedup: never run the same commandId twice, just resend the last result
     const prev = this.processed.get(cmd.commandId);
     if (prev) {
       this.commandCounters.duplicates++;
@@ -270,7 +270,7 @@ export class RobotModel {
       return;
     }
 
-    // 2. 到期：晚到的指令不執行（急停例外，晚到的急停還是要停）
+    // 2. Expiry: late commands are not run (except e-stop: a late e-stop must still stop)
     if (cmd.type !== 'estop' && now > cmd.expiresAt) {
       this.finish(cmd.commandId, 'rejected', now, 'expired');
       return;
@@ -283,20 +283,20 @@ export class RobotModel {
 
     this.ack(cmd.commandId, 'received', now);
 
-    // 3. 狀態檢查
+    // 3. State check
     const allowed = ALLOWED[cmd.type];
     if (allowed !== 'any' && !allowed.has(this.state)) {
       this.finish(cmd.commandId, 'rejected', now, this.state === 'estopped' ? 'estopped' : 'invalid_state');
       return;
     }
 
-    // 4. 執行
+    // 4. Execute
     const reason = this.execute(cmd, now);
     if (reason) this.finish(cmd.commandId, 'rejected', now, reason);
     else this.finish(cmd.commandId, 'completed', now);
   }
 
-  /** 回傳 undefined 表示成功，否則回傳拒絕原因 */
+  /** Returns undefined on success, otherwise the rejection reason */
   private execute(cmd: Command, now: number): AckReason | undefined {
     switch (cmd.type) {
       case 'estop':
@@ -383,12 +383,12 @@ export class RobotModel {
     this.out.ack(a);
   }
 
-  // ─── 參數 desired／reported ──────────────────────────
+  // ─── Config desired / reported ──────────────────────
 
   applyDesired(d: ConfigDesired, now: number): void {
-    if (d.version < this.configVersion) return; // 舊版本，忽略
+    if (d.version < this.configVersion) return; // older version, ignore
     if (d.version === this.configVersion) {
-      // 同一版本重送（例如雲端沒收到 reported）：不重新套用，只再回報一次
+      // Same version resent (e.g. the cloud missed the reported): do not reapply, just report again
       this.publishReported(now);
       return;
     }
@@ -424,7 +424,7 @@ export class RobotModel {
     this.out.reported(this.reportedMessage(now));
   }
 
-  // ─── 其他 ────────────────────────────────────────────
+  // ─── Other ──────────────────────────────────────────
 
   startMission(m: Mission, now: number): void {
     this.mission = m;

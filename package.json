@@ -1,7 +1,7 @@
 {
   "name": "pawfleet",
   "private": true,
-  "description": "四足機器人（機器狗）車隊管理平台",
+  "description": "Fleet management platform for quadruped robots (robot dogs)",
   "workspaces": [
     "packages/*",
     "simulator",

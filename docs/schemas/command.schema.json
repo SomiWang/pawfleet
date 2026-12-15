@@ -1,20 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pawfleet.dev/schemas/command.schema.json",
-  "title": "fleet/{robotId}/cmd（QoS 1，雲 → 機器人）",
+  "title": "fleet/{robotId}/cmd (QoS 1, cloud -> robot)",
   "type": "object",
   "required": ["v", "commandId", "type", "issuedAt", "expiresAt", "priority", "attempt"],
   "properties": {
     "v": { "const": 1 },
-    "commandId": { "$ref": "common.schema.json#/$defs/uuid", "description": "重送時不變，機器人用它去重" },
+    "commandId": { "$ref": "common.schema.json#/$defs/uuid", "description": "Unchanged on resend; the robot dedups by it" },
     "type": {
       "enum": ["pause", "resume", "return_to_dock", "estop", "release_estop", "set_speed", "start_mission", "cancel_mission"]
     },
     "params": { "type": "object" },
     "issuedAt": { "$ref": "common.schema.json#/$defs/timestampMs" },
-    "expiresAt": { "$ref": "common.schema.json#/$defs/timestampMs", "description": "機器人收到時已過期就回 rejected/expired，不執行" },
+    "expiresAt": { "$ref": "common.schema.json#/$defs/timestampMs", "description": "If already expired on arrival, the robot answers rejected/expired and does not run it" },
     "priority": { "enum": ["normal", "emergency"] },
-    "attempt": { "type": "integer", "minimum": 1, "description": "第幾次送出（重送遞增）" }
+    "attempt": { "type": "integer", "minimum": 1, "description": "Send attempt number (increments on resend)" }
   },
   "allOf": [
     {

@@ -20,7 +20,7 @@ export function registerRoutes(
     site: SITE,
     areas: AREAS,
     routes: ROUTES,
-    // 前 108 個充電座位置（模擬器依序分配）
+    // The first 108 charging dock positions (the simulator assigns them in order)
     docks: Array.from({ length: 108 }, (_, i) => dockFor(i)),
   }));
 
@@ -47,7 +47,7 @@ export function registerRoutes(
     return { ...rows[0], live };
   });
 
-  /** 最近一段時間的原始軌跡（地圖上畫尾巴、詳細頁用）；上限 30 分鐘 */
+  /** Recent raw track (for map trails and the detail view); capped at 30 minutes */
   app.get<{ Params: { id: string }; Querystring: { minutes?: string } }>(
     '/api/robots/:id/track',
     async (req, reply) => {

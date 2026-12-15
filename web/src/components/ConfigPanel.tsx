@@ -4,12 +4,12 @@ import { configSync, type ConfigView } from '@pawfleet/protocol/api';
 import { api } from '../api.ts';
 
 const FIELDS: Array<{ key: keyof RobotConfig; label: string; unit: string; step: number; min: number; max: number }> = [
-  { key: 'patrolSpeed', label: '巡檢速度', unit: 'm/s', step: 0.1, min: 0.1, max: 3 },
-  { key: 'returnBatteryThreshold', label: '返航電量', unit: '%', step: 1, min: 5, max: 80 },
-  { key: 'telemetryIntervalMs', label: '回報間隔', unit: 'ms', step: 100, min: 200, max: 60000 },
+  { key: 'patrolSpeed', label: 'Patrol speed', unit: 'm/s', step: 0.1, min: 0.1, max: 3 },
+  { key: 'returnBatteryThreshold', label: 'Return battery', unit: '%', step: 1, min: 5, max: 80 },
+  { key: 'telemetryIntervalMs', label: 'Report interval', unit: 'ms', step: 100, min: 200, max: 60000 },
 ];
 
-const SYNC_LABEL = { synced: '已同步', pending: '同步中', partially_rejected: '部分被拒絕' } as const;
+const SYNC_LABEL = { synced: 'Synced', pending: 'Syncing', partially_rejected: 'Partly rejected' } as const;
 
 export function ConfigPanel({
   robotId,
@@ -55,17 +55,17 @@ export function ConfigPanel({
   return (
     <div className="config-panel">
       <h3>
-        參數設定 <span className={`chip sync-${sync}`}>{SYNC_LABEL[sync]}</span>
+        Config <span className={`chip sync-${sync}`}>{SYNC_LABEL[sync]}</span>
       </h3>
       <p className="muted small">
-        雲端版本 v{config.desiredVersion} · 機器狗已套用 v{config.reportedVersion}
+        Cloud v{config.desiredVersion} · applied on robot v{config.reportedVersion}
       </p>
       <table className="config-table">
         <thead>
           <tr>
             <th />
-            <th>機器狗目前</th>
-            <th>改成</th>
+            <th>On robot</th>
+            <th>Change to</th>
           </tr>
         </thead>
         <tbody>
@@ -76,7 +76,7 @@ export function ConfigPanel({
                 <th scope="row">{f.label}</th>
                 <td className={rejected ? 'rejected' : ''}>
                   {config.reported[f.key] ?? '—'} {f.unit}
-                  {rejected && <small>（拒絕了 {String(config.desired[f.key])}）</small>}
+                  {rejected && <small> (rejected {String(config.desired[f.key])})</small>}
                 </td>
                 <td>
                   <input
@@ -88,7 +88,7 @@ export function ConfigPanel({
                     placeholder={String(config.desired[f.key] ?? config.reported[f.key] ?? '')}
                     value={draft[f.key] ?? ''}
                     onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-                    aria-label={`${f.label}（${f.unit}）`}
+                    aria-label={`${f.label} (${f.unit})`}
                   />
                 </td>
               </tr>
@@ -98,7 +98,7 @@ export function ConfigPanel({
       </table>
       {error && <p className="error">{error}</p>}
       <button className="btn btn-primary" disabled={saving || Object.values(draft).every((v) => v === '')} onClick={() => void save()}>
-        {saving ? '送出中…' : '套用參數'}
+        {saving ? 'Sending…' : 'Apply config'}
       </button>
     </div>
   );

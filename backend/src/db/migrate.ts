@@ -3,13 +3,13 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 
 const DIR = fileURLToPath(new URL('../../../db/migrations/', import.meta.url));
-/** 任意固定數字，用 advisory lock 確保多個後端實例同時啟動時只有一個在跑 migration */
+/** Arbitrary fixed number; the advisory lock ensures only one backend instance runs migrations when several start together */
 const LOCK_ID = 74_210_001;
 
 /**
- * 依檔名順序執行 db/migrations/*.sql，每個檔案一個 transaction，記錄在 schema_migrations。
- * 第 1、2 步的資料庫是 docker 初始化時直接執行 001、002 建的，沒有紀錄；
- * 偵測到這種情況就把它們標記為已執行（baseline），不重跑。
+ * Runs db/migrations/*.sql in file-name order, one transaction per file, recorded in schema_migrations.
+ * Databases from steps 1 and 2 were created by docker init running 001 and 002 directly, with no record;
+ * when that is detected they are marked as applied (baseline) and not rerun.
  */
 export async function migrate(db: pg.Pool, log: (msg: string) => void): Promise<string[]> {
   const client = await db.connect();
@@ -38,8 +38,8 @@ export async function migrate(db: pg.Pool, log: (msg: string) => void): Promise<
       if (done.has(name)) continue;
       const sql = readFileSync(DIR + name, 'utf8');
       if (/^--\s*migrate:no-transaction/m.test(sql)) {
-        // TimescaleDB 的連續聚合不能在 transaction 裡建立，只能逐句執行；
-        // 這類檔案要寫成可重跑（IF NOT EXISTS），失敗時修正後重跑即可
+        // TimescaleDB continuous aggregates cannot be created inside a transaction, so run statement by statement;
+        // such files must be rerunnable (IF NOT EXISTS): fix and rerun on failure
         for (const stmt of splitSql(sql)) {
           try {
             await client.query(stmt);
@@ -69,7 +69,7 @@ export async function migrate(db: pg.Pool, log: (msg: string) => void): Promise<
   }
 }
 
-/** 把 SQL 檔切成單一敘述：處理單引號字串、$$ 函式本體與 -- 註解 */
+/** Split a SQL file into single statements: handles single-quoted strings, $$ function bodies and -- comments */
 export function splitSql(sql: string): string[] {
   const out: string[] = [];
   let cur = '';

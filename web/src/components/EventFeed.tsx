@@ -2,16 +2,16 @@ import type { RobotEvent } from '@pawfleet/protocol';
 import type { RobotInfo } from '@pawfleet/protocol/api';
 
 const EVENT_LABEL: Record<RobotEvent['type'], string> = {
-  low_battery: '低電量，自動返航',
-  fall_detected: '偵測到跌倒',
-  recovered: '已恢復',
-  mission_started: '開始任務',
-  mission_completed: '任務完成',
-  mission_aborted: '任務中止',
-  charging_started: '開始充電',
-  charging_completed: '充電完成',
-  estop_engaged: '急停',
-  estop_released: '解除急停',
+  low_battery: 'Low battery, returning to dock',
+  fall_detected: 'Fall detected',
+  recovered: 'Recovered',
+  mission_started: 'Mission started',
+  mission_completed: 'Mission completed',
+  mission_aborted: 'Mission aborted',
+  charging_started: 'Charging started',
+  charging_completed: 'Charging completed',
+  estop_engaged: 'E-stop engaged',
+  estop_released: 'E-stop released',
 };
 
 const time = (ts: number) =>
@@ -28,7 +28,7 @@ export function EventFeed({
   compact?: boolean;
   onSelect?: (id: string) => void;
 }) {
-  if (events.length === 0) return <p className="muted empty">目前沒有事件</p>;
+  if (events.length === 0) return <p className="muted empty">No events yet</p>;
   return (
     <ol className={`event-feed${compact ? ' compact' : ''}`}>
       {events.map((e) => (

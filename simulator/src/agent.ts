@@ -34,8 +34,8 @@ const RECONNECT_BASE_MS = 1000;
 const RECONNECT_CAP_MS = 30_000;
 
 /**
- * 一台機器狗的網路層：一條 MQTT 連線 + 故障注入 + 自己實作的退避重連。
- * 行為邏輯都在 RobotModel，這裡只負責收發。
+ * The network layer of one robot dog: one MQTT connection + fault injection + its own backoff reconnect.
+ * All behavior lives in RobotModel; this class only sends and receives.
  */
 export class RobotAgent {
   readonly robot: RobotModel;
@@ -69,13 +69,13 @@ export class RobotAgent {
       password: this.opts.password,
       protocolVersion: 5,
       keepalive: this.opts.keepaliveSec,
-      // 持久 session：離線期間的 QoS1 指令由 broker 保留，重連後送達（機器人再用 expiresAt 判斷要不要執行）
+      // Persistent session: the broker keeps QoS 1 commands while offline and delivers them on reconnect (the robot then checks expiresAt)
       clean: false,
       properties: { sessionExpiryInterval: 3600 },
-      // 自己控制重連，才能做指數退避 + 抖動
+      // Reconnect is handled here to get exponential backoff + jitter
       reconnectPeriod: 0,
       connectTimeout: 10_000,
-      // 斷線期間不累積遙測，重連後不要一次灌一堆舊位置
+      // Do not queue telemetry while disconnected, so a reconnect does not flood old positions
       queueQoSZero: false,
       will: {
         topic: topics.status(this.id),
@@ -99,7 +99,7 @@ export class RobotAgent {
       };
       this.publish(topics.status(this.id), online, 1, true, { bypassFaults: true });
       this.robot.publishReported(Date.now());
-      // 重連後馬上送一筆完整狀態，讓地圖立刻更新，不用等下一個週期
+      // Send a full state right after reconnecting so the map updates immediately instead of at the next interval
       this.sendTelemetry(Date.now());
       this.client!.subscribe(
         {
@@ -123,7 +123,7 @@ export class RobotAgent {
 
     this.client.on('close', () => this.scheduleReconnect());
     this.client.on('error', (err) => {
-      // 認證失敗等錯誤也會接著觸發 close，交給重連處理
+      // Errors such as auth failures are followed by close, which the reconnect logic handles
       if (this.reconnectAttempt === 0) this.opts.log(`[${this.id}] mqtt error: ${err.message}`);
     });
   }
@@ -144,7 +144,7 @@ export class RobotAgent {
     }
   }
 
-  /** 全域 tick 呼叫：推進模型，到時間就送遙測 */
+  /** Called by the global tick: advance the model and send telemetry when due */
   tick(dtMs: number, now: number): void {
     this.robot.tick(dtMs, now);
     if (now - this.lastTelemetryAt >= this.robot.config.telemetryIntervalMs) {
@@ -154,7 +154,7 @@ export class RobotAgent {
 
   private sendTelemetry(now: number): void {
     this.lastTelemetryAt = now;
-    if (!this.connected) return; // 離線時機器人仍在動，只是不回報（seq 照樣不前進）
+    if (!this.connected) return; // offline robots keep moving but do not report (seq does not advance either)
     this.publish(topics.telemetry(this.id), this.robot.telemetry(now), 0, false);
   }
 
@@ -172,7 +172,7 @@ export class RobotAgent {
       return;
     }
     const send = () => {
-      // QoS 1 在離線時由 mqtt.js 暫存，重連後送出；QoS 0 直接丟掉（queueQoSZero=false）
+      // QoS 1 is queued by mqtt.js while offline and sent on reconnect; QoS 0 is dropped (queueQoSZero=false)
       c.publish(topic, JSON.stringify(payload), { qos, retain });
       this.opts.stats.published++;
     };
@@ -180,7 +180,7 @@ export class RobotAgent {
     else this.opts.faults.delay(send);
   }
 
-  /** 模擬網路突然中斷（不送 DISCONNECT），broker 會發出 Last Will */
+  /** Simulate a sudden network loss (no DISCONNECT sent), so the broker publishes the Last Will */
   forceDisconnect(): void {
     if (!this.client?.connected) return;
     this.opts.stats.forcedDisconnects++;
@@ -189,7 +189,7 @@ export class RobotAgent {
 
   private scheduleReconnect(): void {
     if (this.stopped || this.reconnectTimer) return;
-    // Full jitter：delay = random(0, min(cap, base * 2^n))
+    // Full jitter: delay = random(0, min(cap, base * 2^n))
     const ceiling = Math.min(RECONNECT_CAP_MS, RECONNECT_BASE_MS * 2 ** this.reconnectAttempt);
     const delay = Math.random() * ceiling;
     this.reconnectAttempt++;
@@ -199,7 +199,7 @@ export class RobotAgent {
     }, delay);
   }
 
-  /** 正常關機：先發 graceful 離線狀態，再斷線（不觸發 Last Will） */
+  /** Clean shutdown: publish a graceful offline status first, then disconnect (no Last Will) */
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);

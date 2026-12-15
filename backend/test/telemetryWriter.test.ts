@@ -10,7 +10,7 @@ const row = (i: number): TelemetryRow => ({
 });
 
 describe('TelemetryWriter', () => {
-  it('滿 batchSize 筆就寫，一批一次 INSERT', async () => {
+  it('writes once batchSize rows are buffered, one INSERT per batch', async () => {
     const batches: number[] = [];
     const w = new TelemetryWriter(async (rows) => void batches.push(rows.length), {
       flushIntervalMs: 60_000, batchSize: 100, maxBuffered: 10_000,
@@ -21,7 +21,7 @@ describe('TelemetryWriter', () => {
     expect(w.stats.written).toBe(250);
   });
 
-  it('同時只有一個 flush 在跑', async () => {
+  it('only one flush runs at a time', async () => {
     let concurrent = 0;
     let maxConcurrent = 0;
     const w = new TelemetryWriter(
@@ -39,7 +39,7 @@ describe('TelemetryWriter', () => {
     expect(w.stats.written).toBe(100);
   });
 
-  it('寫入失敗時資料放回緩衝，下次重試不遺失、順序不變', async () => {
+  it('on a failed write the data goes back to the buffer and is retried without loss or reordering', async () => {
     const seen: number[] = [];
     let fail = true;
     const onError = vi.fn();
@@ -60,7 +60,7 @@ describe('TelemetryWriter', () => {
     expect(seen).toEqual([0, 1, 2, 3, 4]);
   });
 
-  it('資料庫跟不上時，超過上限丟掉最舊的並記數', async () => {
+  it('when the database falls behind, drops the oldest beyond the limit and counts them', async () => {
     const w = new TelemetryWriter(async () => {}, { flushIntervalMs: 60_000, batchSize: 1_000_000, maxBuffered: 10 });
     for (let i = 0; i < 25; i++) w.push(row(i));
     expect(w.stats.buffered).toBe(10);

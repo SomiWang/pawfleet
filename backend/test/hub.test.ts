@@ -37,7 +37,7 @@ describe('WsHub', () => {
 
   const update = (...l: RobotLive[]) => hub.onRedisMessage(REDIS_KEYS.stateChannel, JSON.stringify(l));
 
-  it('連上先收到快照，之後 500 ms 內同一台多次變動只推最新一次', () => {
+  it('sends a snapshot on connect, then only the latest of several changes to one robot within 500 ms', () => {
     update(live('dog-001', 1));
     const ws = new FakeWs();
     hub.addClient(ws as never);
@@ -53,16 +53,16 @@ describe('WsHub', () => {
     expect(msg.robots.find((r) => r.id === 'dog-001')!.pos).toEqual({ x: 2, y: 0 });
 
     vi.advanceTimersByTime(500);
-    expect(ws.sent).toHaveLength(2); // 沒變動就不送
+    expect(ws.sent).toHaveLength(2); // nothing sent when nothing changed
   });
 
-  it('較舊的狀態（亂序）不會蓋掉較新的', () => {
+  it('an older state (out of order) does not overwrite a newer one', () => {
     update(live('dog-001', 10, 5));
     update(live('dog-001', 9, 1));
     expect(hub.snapshot()[0]!.pos).toEqual({ x: 5, y: 0 });
   });
 
-  it('只訂閱部分機器狗的客戶端只收到那幾台', () => {
+  it('a client subscribed to some robots only receives those robots', () => {
     const ws = new FakeWs();
     hub.addClient(ws as never);
     ws.emit('message', Buffer.from(JSON.stringify({ type: 'subscribe', robots: ['dog-002'] })));
@@ -72,7 +72,7 @@ describe('WsHub', () => {
     expect(last.robots.map((r) => r.id)).toEqual(['dog-002']);
   });
 
-  it('慢客戶端這一輪跳過，變動保留到下一輪再送最新狀態', () => {
+  it('skips a slow client this round and sends the latest state next round', () => {
     const ws = new FakeWs();
     hub.addClient(ws as never);
     ws.bufferedAmount = 5000;
@@ -87,7 +87,7 @@ describe('WsHub', () => {
     expect(last.robots).toEqual([expect.objectContaining({ id: 'dog-001', pos: { x: 9, y: 0 } })]);
   });
 
-  it('事件立即推送，不等節流週期', () => {
+  it('pushes events immediately without waiting for the throttle interval', () => {
     const ws = new FakeWs();
     hub.addClient(ws as never);
     hub.onRedisMessage(

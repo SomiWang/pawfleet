@@ -1,4 +1,4 @@
-/** 固定大小的環形緩衝，用來算最近 N 筆的百分位數（延遲 p50/p99） */
+/** Fixed-size ring buffer for percentiles over the last N samples (latency p50/p99) */
 export class Reservoir {
   private readonly buf: Float64Array;
   private idx = 0;
@@ -29,7 +29,7 @@ export class Reservoir {
   }
 }
 
-/** 每秒速率：記錄最近 windowSec 秒每秒的計數 */
+/** Per-second rate: keeps per-second counts for the last windowSec seconds */
 export class Rate {
   private readonly buckets: number[];
   private lastSec = 0;
@@ -42,7 +42,7 @@ export class Rate {
   }
   perSecond(now = Date.now()): number {
     this.roll(now);
-    // 不含正在累積的這一秒
+    // excludes the second still being counted
     const cur = Math.floor(now / 1000) % this.windowSec;
     let sum = 0;
     for (let i = 0; i < this.windowSec; i++) if (i !== cur) sum += this.buckets[i]!;

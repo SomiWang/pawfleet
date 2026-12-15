@@ -12,19 +12,19 @@ import { applyStatus, applyTelemetry, emptyLive } from './liveState.ts';
 import { TelemetryWriter, type TelemetryRow } from './telemetryWriter.ts';
 
 const SNAPSHOT_SUB_ID = 1;
-/** 前端 15 秒沒消息顯示「失聯」，後端 60 秒沒消息判定離線 */
+/** The frontend shows "Stale" after 15 s of silence; the backend marks a robot offline after 60 s */
 const SILENT_OFFLINE_MS = 60_000;
 
 type Log = { info: (o: object | string, m?: string) => void; warn: (o: object | string, m?: string) => void; error: (o: object | string, m?: string) => void };
 
 /**
- * 遙測接收服務：
- *   MQTT（shared subscription）→ 驗證 → 遙測批次寫入 TimescaleDB
- *                                      → 最新狀態放記憶體，每 250 ms 批次寫入 Redis 並廣播
- *   status／event／config/reported → 直接寫資料庫（低頻）
+ * Telemetry ingest service:
+ *   MQTT (shared subscription) -> validate -> telemetry batch-written to TimescaleDB
+ *                                      -> latest state kept in memory, batch-written to Redis and broadcast every 250 ms
+ *   status / event / config/reported -> written straight to the database (low rate)
  *
- * 多個實例用同一個 shared subscription 群組時，遙測會被 broker 分攤到各實例；
- * 最新狀態以 Redis 為準，所以哪個實例收到都一樣。
+ * When several instances share one shared-subscription group, the broker spreads telemetry across them;
+ * Redis holds the latest state, so it does not matter which instance received a message.
  */
 export class IngestService {
   readonly writer: TelemetryWriter;
@@ -46,10 +46,10 @@ export class IngestService {
     configReported: 0,
     acks: 0,
   };
-  /** 由 index.ts 接上；ingest 收到 ack 交給派送器處理 */
+  /** Wired up by index.ts; ingest hands acks to the dispatcher */
   dispatcher: CommandDispatcher | null = null;
   readonly msgRate = new Rate(10);
-  /** 端到端延遲：機器人送出（ts）→ 後端收到，毫秒 */
+  /** End-to-end latency: robot sends (ts) -> backend receives, in ms */
   readonly latency = new Reservoir(10_000);
 
   constructor(
@@ -68,21 +68,21 @@ export class IngestService {
     const { rows } = await this.db.query<{ id: string }>('SELECT id FROM robots');
     rows.forEach((r) => this.knownRobots.add(r.id));
 
-    // 從 Redis 還原上次的狀態，重啟後畫面不會一片空白
+    // Restore the last state from Redis so the UI is not empty after a restart
     const saved = await this.redis.hgetall(REDIS_KEYS.state);
     for (const [id, json] of Object.entries(saved)) this.live.set(id, JSON.parse(json) as RobotLive);
 
     this.mqtt.on('message', (topic, payload, packet) => {
       const subId = packet.properties?.subscriptionIdentifier;
       const fromSnapshot = Array.isArray(subId) ? subId.includes(SNAPSHOT_SUB_ID) : subId === SNAPSHOT_SUB_ID;
-      // 快照訂閱只用來拿 retained；同時間的即時訊息會從 shared 訂閱再收到一次，這裡丟掉避免重複處理
+      // The snapshot subscription is only for retained messages; live messages arriving meanwhile also come through the shared subscription, so drop them here to avoid double processing
       if (fromSnapshot && !packet.retain) return;
       void this.onMessage(topic, payload, packet.retain === true).catch((err) =>
         this.log.error({ err, topic }, 'ingest handler failed'),
       );
     });
     const g = this.cfg.mqtt.shareGroup;
-    // 所有即時訊息走 shared subscription：多個實例時每則訊息只有一個實例處理
+    // All live messages go through the shared subscription: with several instances, each message is handled by exactly one
     await this.mqtt.subscribeAsync({
       [shared(g, wildcard.telemetry)]: { qos: 0 },
       [shared(g, wildcard.status)]: { qos: 1 },
@@ -90,8 +90,8 @@ export class IngestService {
       [shared(g, wildcard.configReported)]: { qos: 1 },
       [shared(g, wildcard.cmdAck)]: { qos: 1 },
     });
-    // MQTT 5 規定 shared subscription 不送 retained 訊息，所以啟動時另外用一般訂閱
-    // 讀一次 retained 的上線狀態與參數快照，讀完就退訂
+    // MQTT 5 does not deliver retained messages to shared subscriptions, so on startup a normal subscription
+    // reads the retained online status and config snapshots once, then unsubscribes
     const snapshotTopics = [wildcard.status, wildcard.configReported];
     await this.mqtt.subscribeAsync(snapshotTopics, {
       qos: 1,
@@ -119,7 +119,7 @@ export class IngestService {
       this.counters.invalid++;
       return;
     }
-    // 防冒用：payload 裡的 robotId 必須與 topic 一致（topic 已由 broker ACL 綁定 clientId）
+    // Anti-spoofing: robotId in the payload must match the topic (the broker ACL already binds the topic to the clientId)
     if (typeof msg === 'object' && msg !== null && 'robotId' in msg && msg.robotId !== t.robotId) {
       this.counters.invalid++;
       return;
@@ -136,12 +136,12 @@ export class IngestService {
         } else {
           this.dirty.add(t.robotId);
         }
-        // 舊資料仍然寫入資料庫（歷史是完整的），只是不更新「最新狀態」
+        // Stale data is still written to the database (history stays complete); it just does not update the latest state
         this.writer.push({ t: msg, receivedAt: now });
         return;
       }
       case 'status': {
-        if (payload.length === 0) return; // 清除 retained 的空訊息
+        if (payload.length === 0) return; // empty message that clears a retained one
         if (!isStatus(msg)) return void this.counters.invalid++;
         this.counters.status++;
         await this.ensureRobot(t.robotId, msg.model, msg.firmware);
@@ -153,7 +153,7 @@ export class IngestService {
            WHERE id = $1`,
           [t.robotId, msg.online, now, msg.model ?? null, msg.firmware ?? null],
         );
-        // retained 訊息是「訂閱時的快照」，不是剛發生的上下線，不寫進歷史
+        // A retained message is a snapshot at subscribe time, not a fresh connect/disconnect, so it is not written to history
         if (!retained) {
           await this.db.query(
             `INSERT INTO robot_connectivity (robot_id, ts, online, reason)
@@ -166,7 +166,7 @@ export class IngestService {
       case 'event': {
         if (!isEvent(msg)) return void this.counters.invalid++;
         await this.ensureRobot(t.robotId);
-        // QoS 1 可能重複送達：以 eventId 去重，只有第一次寫入成功才廣播
+        // QoS 1 may deliver duplicates: dedup by eventId and only broadcast when the first insert succeeds
         const r = await this.db.query(
           `INSERT INTO robot_events (event_id, robot_id, ts, type, severity, data, received_at)
            VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $6, to_timestamp($7 / 1000.0))
@@ -217,8 +217,8 @@ export class IngestService {
   }
 
   /**
-   * 第一次看到的機器人自動登記（開發與壓測方便）。
-   * 正式環境機器人由管理介面先登記、發憑證才連得上 broker，這裡就只是保險。
+   * Auto-register robots seen for the first time (convenient for development and load tests).
+   * In production a robot is registered in the admin UI and issued credentials before it can reach the broker, so this is only a safety net.
    */
   private async ensureRobot(id: string, model?: string, firmware?: string): Promise<void> {
     if (this.knownRobots.has(id)) return;
@@ -239,7 +239,7 @@ export class IngestService {
     await p;
   }
 
-  /** 一次 INSERT 寫一整批：unnest 把陣列參數展開成多列 */
+  /** Write a whole batch in one INSERT: unnest expands the array parameters into rows */
   private async insertTelemetry(rows: TelemetryRow[]): Promise<void> {
     const cols = {
       ts: [] as number[], id: [] as string[], seq: [] as number[], x: [] as number[], y: [] as number[],
@@ -269,7 +269,7 @@ export class IngestService {
     );
   }
 
-  /** 把有變動的狀態批次寫進 Redis，並廣播給所有 API 實例的 WebSocket hub */
+  /** Batch-write changed state to Redis and broadcast it to the WebSocket hubs of every API instance */
   private async flushState(): Promise<void> {
     if (this.dirty.size === 0) return;
     const changed: RobotLive[] = [];
@@ -293,8 +293,8 @@ export class IngestService {
   }
 
   /**
-   * Last Will 的漏網之魚：broker 本身當掉或重啟失去 session 時，不會有人送出 Last Will，
-   * 機器狗會一直顯示「在線」。超過 SILENT_OFFLINE_MS 沒有任何訊息就由後端判定離線。
+   * The gap in Last Will: when the broker itself crashes or restarts and loses its sessions, nobody sends the Last Will,
+   * and the robot would show "online" forever. After SILENT_OFFLINE_MS with no message at all, the backend marks it offline.
    */
   private async sweepSilent(now = Date.now()): Promise<void> {
     const silent: string[] = [];

@@ -7,8 +7,8 @@ import { loadRootEnv } from './env.ts';
 loadRootEnv();
 
 /**
- * 啟動 N 台模擬機器狗。所有設定都用環境變數（見 README）。
- * 全部機器狗共用一個 tick 迴圈，而不是每台一個 timer，1000 台時 CPU 比較省。
+ * Starts N simulated robot dogs. All settings come from environment variables (see README).
+ * All robots share one tick loop instead of one timer each, which saves CPU at 1000 robots.
  */
 
 const env = process.env;
@@ -48,7 +48,7 @@ for (let i = 0; i < ROBOT_COUNT; i++) {
     {
       id,
       dock,
-      // 錯開起點與電量，畫面上不會全部擠在一起、也不會同時沒電
+      // Stagger start points and battery levels so robots do not bunch up on screen or run flat at the same time
       start: route.waypoints[i % route.waypoints.length],
       battery: 40 + ((i * 37) % 60),
       drainMultiplier: num('BATTERY_DRAIN', 1),

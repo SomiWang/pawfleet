@@ -1,33 +1,33 @@
-# ADR 0001：MQTT broker 用 Mosquitto（本機）＋ AWS IoT Core（雲端）
+# ADR 0001: MQTT broker: Mosquitto (local) + AWS IoT Core (cloud)
 
-- 狀態：已採用（2026-12-14）
-- 取代：規劃初稿中的 EMQX
+- Status: accepted (2026-12-14)
+- Supersedes: EMQX in the first draft of the plan
 
-## 背景
+## Context
 
-平台需要一個 MQTT broker 接上百到上千台機器人。初稿選 EMQX（功能齊全、內建 shared subscription 與面板），
-但 EMQX 是中國公司的產品；目標客戶強調資安、數據在地化，供應鏈來源本身就是評估項目。
+The platform needs an MQTT broker for hundreds to thousands of robots. The first draft picked EMQX (feature-rich, with built-in shared subscriptions and a dashboard),
+but EMQX is made by a company based in China; the target customers stress security and data residency, so the supply chain origin is itself part of the evaluation.
 
-## 決定
+## Decision
 
-- **本機開發與展示**：Eclipse Mosquitto 2（Eclipse 基金會、開源、輕量），用 Docker 一鍵啟動。
-- **雲端**：AWS IoT Core，每台機器人一張 X.509 憑證，policy 以 `${iot:ClientId}` 限制 topic。
-- **雲地混合（加分項）**：場域內放一台 Mosquitto 當地端 broker，以 bridge 把指定 topic 轉到 IoT Core；
-  斷網時場域內的控制仍可運作，恢復後再同步。
+- **Local development and demos**: Eclipse Mosquitto 2 (Eclipse Foundation, open source, lightweight), started with one Docker command.
+- **Cloud**: AWS IoT Core, one X.509 certificate per robot, with policies that restrict topics by `${iot:ClientId}`.
+- **Hybrid edge/cloud (stretch goal)**: an on-site Mosquitto acts as the edge broker and bridges selected topics to IoT Core;
+  control on site keeps working while the internet is down and syncs again once it is back.
 
-## 為什麼兩者都能用
+## Why both work
 
-協定層只用 MQTT 3.1.1／5 的共同子集：QoS 0/1、retained、Last Will、shared subscription（`$share/`）。
-刻意不用 QoS 2（IoT Core 不支援）與 broker 專屬功能。topic 與 ACL 設計在兩邊一對一對應：
+The protocol uses only the common subset of MQTT 3.1.1 / 5: QoS 0/1, retained messages, Last Will, shared subscriptions (`$share/`).
+QoS 2 (unsupported by IoT Core) and broker-specific features are deliberately avoided. Topics and ACLs map one to one between the two:
 
-| 需求 | Mosquitto | AWS IoT Core |
+| Requirement | Mosquitto | AWS IoT Core |
 |---|---|---|
-| 機器人只能寫自己的 topic | ACL `pattern write fleet/%c/telemetry` | policy `iot:Publish` on `topic/fleet/${iot:ClientId}/telemetry` |
-| 身分 | 帳密（開發） | X.509 憑證 |
-| 參數同步 | retained `config/desired`、`config/reported` | 同上，或改用 Device Shadow |
+| A robot may only write its own topics | ACL `pattern write fleet/%c/telemetry` | policy `iot:Publish` on `topic/fleet/${iot:ClientId}/telemetry` |
+| Identity | username and password (development) | X.509 certificate |
+| Config sync | retained `config/desired`, `config/reported` | the same, or Device Shadow |
 
-## 取捨
+## Trade-offs
 
-- Mosquitto 是單執行緒、不支援叢集；單台大約可以撐數萬連線，作品規模足夠，但不是正式環境的高可用方案，正式環境交給 IoT Core。
-- IoT Core 按連線分鐘與訊息數計費（1000 台每秒一筆遙測，一天約 8,640 萬則），所以壓測在本機 Mosquitto 做，
-  雲端只做功能展示，並在 README 估算正式環境成本。
+- Mosquitto is single-threaded and does not cluster; one instance handles tens of thousands of connections, which is plenty for this project, but it is not a high-availability production setup. Production uses IoT Core.
+- IoT Core bills by connection minutes and message count (1000 robots at one telemetry message per second is about 86.4 million messages a day), so load tests run against local Mosquitto,
+  the cloud is used for feature demos only, and the README estimates production costs.

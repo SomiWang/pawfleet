@@ -13,10 +13,10 @@ import { CommandDispatcher } from './commands/dispatcher.ts';
 import { migrate } from './db/migrate.ts';
 
 /**
- * 角色（ROLE）：
- *   all    — 單一程序跑全部（開發、單機部署）
- *   ingest — 只接收 MQTT 寫資料庫與 Redis（可多開，靠 shared subscription 分攤）
- *   api    — 只提供 REST 與 WebSocket（可多開，狀態從 Redis 來）
+ * Roles (ROLE):
+ *   all    — one process runs everything (development, single-host deployment)
+ *   ingest — only receives MQTT and writes the database and Redis (scale out; shared subscription splits the load)
+ *   api    — only serves REST and WebSocket (scale out; state comes from Redis)
  */
 const ROLE = (process.env.ROLE ?? 'all') as 'all' | 'ingest' | 'api';
 const runIngest = ROLE === 'all' || ROLE === 'ingest';
@@ -43,7 +43,7 @@ if (runIngest) {
     username: config.mqtt.username,
     password: config.mqtt.password,
     protocolVersion: 5,
-    // 持久 session：後端短暫重啟期間的 QoS 1 事件由 broker 保留
+    // Persistent session: the broker keeps QoS 1 events while the backend briefly restarts
     clean: false,
     properties: { sessionExpiryInterval: 300 },
     reconnectPeriod: 2000,

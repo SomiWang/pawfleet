@@ -5,7 +5,7 @@ export interface TelemetryRow {
   receivedAt: number;
 }
 
-/** 寫入介面，方便測試時替換掉真的資料庫 */
+/** Write interface, so tests can swap out the real database */
 export type InsertBatch = (rows: TelemetryRow[]) => Promise<void>;
 
 export interface WriterStats {
@@ -18,12 +18,12 @@ export interface WriterStats {
 }
 
 /**
- * 遙測批次寫入器：先放記憶體，每 flushIntervalMs 或滿 batchSize 筆寫一次。
- * 1000 台每秒一筆時，一秒只需 2 次 INSERT，而不是 1000 次。
+ * Telemetry batch writer: buffers in memory and writes every flushIntervalMs or every batchSize rows.
+ * With 1000 robots at one sample per second, that is 2 INSERTs per second instead of 1000.
  *
- * - 同時間只有一個 flush 在跑，避免資料庫慢時併發寫入越堆越多。
- * - 緩衝超過 maxBuffered 就丟最舊的資料（遙測是 QoS 0，新資料比舊資料有價值），並記數。
- * - 寫入失敗時把該批放回緩衝前端重試，同樣受 maxBuffered 限制。
+ * - Only one flush runs at a time, so writes do not pile up when the database is slow.
+ * - Beyond maxBuffered the oldest rows are dropped (telemetry is QoS 0; new data is worth more than old) and counted.
+ * - On a failed write the batch goes back to the front of the buffer for retry, still bounded by maxBuffered.
  */
 export class TelemetryWriter {
   private buffer: TelemetryRow[] = [];
@@ -63,7 +63,7 @@ export class TelemetryWriter {
     this.stats.buffered = this.buffer.length;
   }
 
-  /** 把目前緩衝寫完（每次最多 batchSize 筆，寫完再看要不要繼續） */
+  /** Write out the current buffer (at most batchSize rows per INSERT, then check whether to continue) */
   flush(): Promise<void> {
     if (this.flushing) return this.flushing;
     if (this.buffer.length === 0) return Promise.resolve();
@@ -83,7 +83,7 @@ export class TelemetryWriter {
             this.buffer.unshift(...batch);
             this.trim();
             this.onError(err);
-            break; // 等下一個週期再試，不要在資料庫掛掉時狂打
+            break; // retry next interval; do not hammer a database that is down
           }
         }
       } finally {

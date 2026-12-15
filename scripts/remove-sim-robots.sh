@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 移除壓測用的模擬機器狗：清掉 broker 上的 retained 訊息、Redis 即時狀態、資料庫登記（連同歷史）
-# 用法：scripts/remove-sim-robots.sh <前綴> <台數>   例如 scripts/remove-sim-robots.sh load 1000
-# 先停掉該批模擬器再執行；後端若仍在跑，重啟後端讓記憶體中的狀態一併清掉。
+# Removes load-test simulated robots: clears their retained messages on the broker, live state in Redis, and DB registration (with history)
+# Usage: scripts/remove-sim-robots.sh <prefix> <count>   e.g. scripts/remove-sim-robots.sh load 1000
+# Stop that batch of simulators first; if the backend is still running, restart it so its in-memory state is cleared too.
 set -euo pipefail
 prefix=${1:?prefix}; count=${2:?count}
 [[ "$prefix" =~ ^[a-z0-9-]+$ ]] || { echo "invalid prefix"; exit 1; }

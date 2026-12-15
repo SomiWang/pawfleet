@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pawfleet.dev/schemas/command-ack.schema.json",
-  "title": "fleet/{robotId}/cmd/ack（QoS 1，機器人 → 雲）",
-  "description": "一個指令通常會有兩筆 ack：received（收到）與 completed/failed（結果）。rejected 表示不執行（過期、狀態不允許、未知指令）。",
+  "title": "fleet/{robotId}/cmd/ack (QoS 1, robot -> cloud)",
+  "description": "A command usually gets two acks: received, then completed/failed (the result). rejected means it will not run (expired, invalid state, unknown command).",
   "type": "object",
   "required": ["v", "robotId", "commandId", "status", "ts"],
   "properties": {
@@ -11,7 +11,7 @@
     "commandId": { "$ref": "common.schema.json#/$defs/uuid" },
     "status": { "enum": ["received", "completed", "failed", "rejected"] },
     "reason": { "enum": ["expired", "invalid_state", "unknown_command", "invalid_params", "estopped"] },
-    "duplicate": { "type": "boolean", "description": "true 表示重送的指令，機器人沒有再執行一次，只是重發上次的結果" },
+    "duplicate": { "type": "boolean", "description": "true for a resent command: the robot did not run it again, it only resent the earlier result" },
     "ts": { "$ref": "common.schema.json#/$defs/timestampMs" }
   },
   "additionalProperties": false

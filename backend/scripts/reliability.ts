@@ -1,13 +1,13 @@
 /**
- * 指令可靠性測試：在掉封包／延遲之下，經由正式 REST API 下大量指令，確認
- *   1. 每個指令最後都有結果（不會卡在半路）
- *   2. 機器狗實際執行的次數 == 雲端記錄為 completed 的數量（重送沒有造成重複執行）
- * 並輸出嘗試次數分布與下指令到收到結果的延遲。
+ * Command reliability test: under packet loss / latency, send many commands through the real REST API and check that
+ *   1. every command ends with a result (nothing gets stuck halfway)
+ *   2. times the robots actually executed == commands the cloud recorded as completed (resends never cause double execution)
+ * It also prints the attempt distribution and the latency from sending a command to receiving its result.
  *
  *   npm run reliability -w backend -- --commands 200 --drop 0.2 --latency 200
  *
- * 需要後端（:3000）與模擬器（控制 API :8090）在跑；測試期間不要手動下指令。
- * 使用 set_speed，因為它在急停／異常以外的狀態都能執行，結果只取決於網路。
+ * Needs the backend (:3000) and the simulator (control API :8090) running; do not send commands by hand during the test.
+ * Uses set_speed because it can run in any state except e-stop / fault, so the result depends only on the network.
  */
 import { parseArgs } from 'node:util';
 import type { CommandView } from '@pawfleet/protocol/api';
@@ -38,9 +38,9 @@ type SimStats = { commands: { executed: number; duplicates: number; expired: num
 const robots = (await json<Array<{ id: string; live: { online: boolean; state: string | null; lastSeen: number } | null }>>(`${API}/api/robots`))
   .filter((r) => r.live?.online && Date.now() - r.live.lastSeen < 5000 && !['estopped', 'fault'].includes(r.live.state ?? ''))
   .map((r) => r.id);
-if (robots.length === 0) throw new Error('沒有可用的在線機器狗（急停中的先解除）');
+if (robots.length === 0) throw new Error('No online robots available (release any e-stopped ones first)');
 
-console.log(`機器狗 ${robots.length} 台，指令 ${N} 個，掉封包 ${values.drop}，延遲最多 ${values.latency} ms`);
+console.log(`${robots.length} robots, ${N} commands, packet loss ${values.drop}, latency up to ${values.latency} ms`);
 await json(`${SIM}/faults`, { method: 'POST', body: JSON.stringify({ dropRate: Number(values.drop), latencyMs: Number(values.latency) }) });
 const before = await json<SimStats>(`${SIM}/stats`);
 
@@ -57,15 +57,15 @@ try {
     await sleep(1000 / RATE);
   }
 
-  // 等全部有結果（最多到有效期結束後幾秒）
-  const deadline = Date.now() + 45_000; // 有效期 20 秒 + 問結果 10 秒，再留一點餘裕
+  // Wait until every command has a result (up to a few seconds past expiry)
+  const deadline = Date.now() + 45_000; // 20 s validity + 10 s result grace, plus some margin
   let results: CommandView[] = [];
   while (Date.now() < deadline) {
     results = await Promise.all(issued.map((id) => json<CommandView>(`${API}/api/commands/${id}`)));
     if (results.every((c) => c.finishedAt !== null)) break;
     await sleep(500);
   }
-  await sleep(1500); // 讓遲到的重複 ack 也到齊
+  await sleep(1500); // let late duplicate acks arrive too
   const after = await json<SimStats>(`${SIM}/stats`);
 
   const byStatus = new Map<string, number>();
@@ -81,17 +81,17 @@ try {
   const executed = after.commands.executed - before.commands.executed;
   const completed = byStatus.get('completed') ?? 0;
 
-  console.log('\n結果');
-  console.log('  狀態：', Object.fromEntries(byStatus));
-  console.log('  送出次數分布：', Object.fromEntries([...attempts].sort((a, b) => a[0] - b[0]).map(([k, v]) => [`${k} 次`, v])));
-  console.log(`  下指令 → 收到結果：p50 ${pct(50)} ms、p95 ${pct(95)} ms、p99 ${pct(99)} ms、最慢 ${latencies.at(-1)} ms`);
-  console.log(`  模擬器丟掉的訊息：${after.dropped - before.dropped} 則`);
-  console.log(`  機器狗去重擋下的重送：${after.commands.duplicates - before.commands.duplicates} 次`);
-  console.log(`  機器狗實際執行：${executed} 次；雲端記錄 completed：${completed} 個`);
+  console.log('\nResults');
+  console.log('  Status:', Object.fromEntries(byStatus));
+  console.log('  Attempts distribution:', Object.fromEntries([...attempts].sort((a, b) => a[0] - b[0]).map(([k, v]) => [`${k}x`, v])));
+  console.log(`  Command -> result: p50 ${pct(50)} ms, p95 ${pct(95)} ms, p99 ${pct(99)} ms, slowest ${latencies.at(-1)} ms`);
+  console.log(`  Messages dropped by the simulator: ${after.dropped - before.dropped}`);
+  console.log(`  Resends blocked by robot dedup: ${after.commands.duplicates - before.commands.duplicates}`);
+  console.log(`  Executed by robots: ${executed}; recorded completed in the cloud: ${completed}`);
 
   const unfinished = results.filter((c) => c.finishedAt === null).length;
   const ok = unfinished === 0 && executed === completed;
-  console.log(ok ? '\n通過：每個指令都有結果，而且沒有重複執行' : `\n不通過：未完成 ${unfinished} 個，執行次數 ${executed} ≠ completed ${completed}`);
+  console.log(ok ? '\nPASS: every command has a result and nothing ran twice' : `\nFAIL: ${unfinished} unfinished, executed ${executed} != completed ${completed}`);
   process.exitCode = ok ? 0 : 1;
 } finally {
   await json(`${SIM}/faults`, { method: 'POST', body: JSON.stringify({ dropRate: 0, latencyMs: 0 }) });

@@ -18,11 +18,11 @@ export interface FleetData {
   live: Map<string, RobotLive>;
   events: RobotEvent[];
   conn: ConnState;
-  /** 伺服器時間 − 本機時間，用來判斷「多久沒更新」時不受電腦時鐘誤差影響 */
+  /** Server time minus local time, so "time since last update" is not thrown off by the computer's clock */
   clockOffset: number;
-  /** 最近一次收到推播的時間（本機） */
+  /** When the last push arrived (local time) */
   lastUpdate: number;
-  /** 指令（commandId → 最新狀態），來源是 REST 歷史 + WebSocket 即時更新 */
+  /** Commands (commandId -> latest status), from REST history + live WebSocket updates */
   commands: Map<string, CommandView>;
   configs: Map<string, ConfigView>;
   upsertCommands: (list: CommandView[]) => void;
@@ -34,7 +34,7 @@ const STATUS_RANK: Record<CommandView['status'], number> = {
   queued: 0, sent: 1, received: 2, timed_out: 3, completed: 4, failed: 4, rejected: 4,
 };
 
-/** 合併指令狀態：同一個指令只往前走（REST 與 WebSocket 到達順序不一定） */
+/** Merge command status: a command only moves forward (REST and WebSocket may arrive in any order) */
 function mergeCommands(prev: Map<string, CommandView>, list: CommandView[]): Map<string, CommandView> {
   const next = new Map(prev);
   for (const c of list) {
@@ -51,8 +51,8 @@ function mergeCommands(prev: Map<string, CommandView>, list: CommandView[]): Map
 const MAX_EVENTS = 200;
 
 /**
- * 載入場域、機器人清單、近期事件，然後用 WebSocket 接即時更新。
- * 斷線時指數退避重連，重連後伺服器會先送完整快照，畫面自動對齊。
+ * Loads the site, robot list and recent events, then follows live updates over WebSocket.
+ * Reconnects with exponential backoff on disconnect; after reconnecting the server sends a full snapshot first, so the UI realigns itself.
  */
 export function useFleet(): FleetData {
   const [site, setSite] = useState<SiteData | null>(null);
@@ -70,7 +70,7 @@ export function useFleet(): FleetData {
     (c: ConfigView) =>
       setConfigs((prev) => {
         const cur = prev.get(c.robotId);
-        // 版本較舊的不覆蓋
+        // Older versions do not overwrite newer ones
         if (cur && cur.desiredVersion > c.desiredVersion) return prev;
         if (cur && cur.desiredVersion === c.desiredVersion && cur.reportedVersion > c.reportedVersion) return prev;
         return new Map(prev).set(c.robotId, c);
@@ -117,7 +117,7 @@ export function useFleet(): FleetData {
             }
             return next;
           });
-          // 出現沒看過的機器狗（剛自動登記）就重新載入清單拿名稱
+          // A robot we have not seen (just auto-registered) appears: reload the list to get its name
           if (unknown) void loadRobots();
         } else if (msg.type === 'event') {
           setEvents((prev) => [msg.event, ...prev].slice(0, MAX_EVENTS));
@@ -145,7 +145,7 @@ export function useFleet(): FleetData {
   return { site, info, live, events, conn, clockOffset, lastUpdate, commands, configs, upsertCommands, upsertConfig };
 }
 
-/** 每秒觸發一次重繪，讓「多久前更新」「失聯」這類跟時間有關的顯示會動 */
+/** Triggers a re-render every second so time-based displays ("updated X ago", "Stale") keep moving */
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {

@@ -9,7 +9,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const details = Array.isArray(data.details) ? `：${data.details.join('；')}` : '';
+    const details = Array.isArray(data.details) ? `: ${data.details.join('; ')}` : '';
     throw new Error(`${data.error ?? res.statusText}${details}`);
   }
   return data as T;

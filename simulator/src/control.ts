@@ -3,11 +3,11 @@ import type { Faults, FaultSettings } from './faults.ts';
 import type { Stats } from './agent.ts';
 
 /**
- * 模擬器的控制 API（只綁 localhost／容器內），用來在展示中即時調整故障：
- *   GET  /faults                      目前設定
- *   POST /faults  {"dropRate":0.2}    修改（部分欄位即可）
- *   GET  /stats                       連線數與訊息統計
- *   POST /disconnect {"count":10}     立刻讓 N 台突然斷線
+ * Simulator control API (bound to localhost / inside the container only), for adjusting faults live during a demo:
+ *   GET  /faults                      current settings
+ *   POST /faults  {"dropRate":0.2}    update (partial fields are fine)
+ *   GET  /stats                       connection and message stats
+ *   POST /disconnect {"count":10}     drop N robots immediately
  */
 export function startControlServer(
   port: number,
@@ -43,7 +43,7 @@ export function startControlServer(
       send(400, { error: (err as Error).message });
     }
   });
-  // 控制 API 只是展示輔助，埠被占用時不要讓整個模擬器掛掉
+  // The control API is only a demo aid; a port already in use must not crash the whole simulator
   server.on('error', (err) => deps.log(`control API disabled: ${err.message}`));
   server.listen(port, host, () => deps.log(`control API on http://${host}:${port}`));
   return server;

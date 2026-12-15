@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-// 本機直接跑時讀 repo 根目錄的 .env；容器裡由 compose 注入
+// When run directly, read .env from the repo root; in containers compose injects the variables
 const envPath = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(envPath)) process.loadEnvFile(envPath);
 
@@ -23,7 +23,7 @@ export const config = {
     url: env.MQTT_URL ?? 'mqtt://localhost:1883',
     username: env.MQTT_BACKEND_USER ?? 'backend',
     password: env.MQTT_BACKEND_PASSWORD ?? '',
-    /** shared subscription 群組名；多個後端實例用同一個群組即可分攤遙測 */
+    /** Shared subscription group name; backend instances in the same group share the telemetry load */
     shareGroup: env.MQTT_SHARE_GROUP ?? 'ingest',
   },
 
@@ -37,19 +37,19 @@ export const config = {
   redisUrl: env.REDIS_URL ?? 'redis://localhost:6379',
 
   ingest: {
-    /** 批次寫入：每隔多久或累積多少筆就寫一次 */
+    /** Batch writes: flush after this interval or this many rows */
     flushIntervalMs: num('INGEST_FLUSH_MS', 500),
     batchSize: num('INGEST_BATCH_SIZE', 1000),
-    /** 資料庫跟不上時最多暫存幾筆，超過就丟最舊的（並計數） */
+    /** Max rows buffered when the database falls behind; beyond that the oldest are dropped (and counted) */
     maxBuffered: num('INGEST_MAX_BUFFERED', 50_000),
-    /** 最新狀態寫進 Redis 並廣播的週期 */
+    /** How often the latest state is written to Redis and broadcast */
     stateFlushMs: num('STATE_FLUSH_MS', 250),
   },
 
   ws: {
-    /** 推給瀏覽器的節流週期 */
+    /** Throttle interval for browser pushes */
     pushIntervalMs: num('WS_PUSH_MS', 500),
-    /** 客戶端送不出去的資料超過這個量就跳過這一輪（下一輪會送最新狀態） */
+    /** Skip a client for this round when its unsent data exceeds this size (the next round sends the latest state) */
     maxBufferedBytes: num('WS_MAX_BUFFERED_BYTES', 1_000_000),
   },
 } as const;

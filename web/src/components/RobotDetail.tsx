@@ -30,16 +30,16 @@ export function RobotDetail({
   const s = displayState(robot, serverNow);
   const ago = Math.max(0, Math.round((serverNow - robot.lastSeen) / 1000));
   return (
-    <section className="detail" aria-label="機器狗詳細資訊">
+    <section className="detail" aria-label="Robot details">
       <header className="detail-head">
         <div>
           <h2>{info?.name ?? robot.id}</h2>
           <p className="muted">
-            {robot.id} · {info?.model ?? '未知型號'} · 韌體 {info?.firmware ?? '—'}
+            {robot.id} · {info?.model ?? 'Unknown model'} · firmware {info?.firmware ?? '—'}
             {info?.groupName ? ` · ${info.groupName}` : ''}
           </p>
         </div>
-        <button className="icon-btn" onClick={onClose} aria-label="關閉">
+        <button className="icon-btn" onClick={onClose} aria-label="Close">
           ×
         </button>
       </header>
@@ -49,26 +49,26 @@ export function RobotDetail({
       </div>
 
       <dl className="kv">
-        <dt>電量</dt>
+        <dt>Battery</dt>
         <dd>
           <BatteryBar value={robot.battery} />
         </dd>
-        <dt>速度</dt>
+        <dt>Speed</dt>
         <dd>{robot.speed.toFixed(2)} m/s</dd>
-        <dt>位置</dt>
-        <dd>{robot.pos ? `(${robot.pos.x.toFixed(1)}, ${robot.pos.y.toFixed(1)}) m，朝向 ${Math.round(robot.heading)}°` : '—'}</dd>
-        <dt>任務</dt>
+        <dt>Position</dt>
+        <dd>{robot.pos ? `(${robot.pos.x.toFixed(1)}, ${robot.pos.y.toFixed(1)}) m, heading ${Math.round(robot.heading)}°` : '—'}</dd>
+        <dt>Mission</dt>
         <dd>
-          {robot.missionId ? `${robot.missionId}（第 ${(robot.waypointIndex ?? 0) + 1} 個路徑點）` : '無'}
+          {robot.missionId ? `${robot.missionId} (waypoint ${(robot.waypointIndex ?? 0) + 1})` : 'None'}
         </dd>
-        <dt>最後更新</dt>
-        <dd>{ago <= 1 ? '剛剛' : `${ago} 秒前`}</dd>
+        <dt>Last update</dt>
+        <dd>{ago <= 1 ? 'just now' : `${ago} s ago`}</dd>
       </dl>
 
       <CommandPanel robot={robot} commands={commands} upsertCommands={upsertCommands} />
       <ConfigPanel robotId={robot.id} config={config} upsertConfig={upsertConfig} />
 
-      <h3>近期事件</h3>
+      <h3>Recent events</h3>
       <EventFeed events={events} compact />
     </section>
   );

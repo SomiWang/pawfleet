@@ -1,5 +1,5 @@
 #!/bin/sh
-# 由環境變數產生 mosquitto 密碼檔（雜湊）。每次啟動重建，改 .env 後重啟即可生效。
+# Builds the hashed mosquitto password file from environment variables. Rebuilt on every start, so restart after editing .env.
 set -eu
 f=/mosquitto/auth/passwd
 umask 077

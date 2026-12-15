@@ -11,7 +11,7 @@ for (const f of readdirSync(dir).filter((f) => f.endsWith('.schema.json'))) {
   ajv.addSchema(JSON.parse(readFileSync(dir + f, 'utf8')));
 }
 
-/** 回傳錯誤訊息陣列，空陣列代表通過 */
+/** Returns an array of error messages; an empty array means valid */
 export function validate(name: string, data: unknown): string[] {
   const v = ajv.getSchema(`https://pawfleet.dev/schemas/${name}.schema.json`);
   if (!v) throw new Error(`schema ${name} not found`);

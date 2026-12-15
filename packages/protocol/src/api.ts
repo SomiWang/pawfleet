@@ -1,17 +1,17 @@
 import type { AckReason, CommandType, Point, RobotConfig, RobotEvent, RobotState } from './index.ts';
 
 /**
- * 後端 ↔ 瀏覽器（REST、WebSocket）的資料格式。
- * 與 MQTT 協定分開：瀏覽器看到的是後端整理過的「最新狀態」，不是機器人的原始訊息。
+ * Data shapes between backend and browser (REST, WebSocket).
+ * Separate from the MQTT protocol: the browser sees the latest state as assembled by the backend, not raw robot messages.
  */
 
-/** 一台機器狗目前的狀態（存在 Redis，推給瀏覽器） */
+/** A robot's current state (stored in Redis, pushed to browsers) */
 export interface RobotLive {
   id: string;
   online: boolean;
-  /** 後端最後一次收到這台任何訊息的時間（epoch ms） */
+  /** When the backend last received any message from this robot (epoch ms) */
   lastSeen: number;
-  /** 最後一筆遙測的機器人端時間；沒有遙測時為 null */
+  /** Robot-side time of the last telemetry; null when there is none */
   ts: number | null;
   state: RobotState | null;
   pos: Point | null;
@@ -32,7 +32,7 @@ export interface RobotInfo {
 
 export type RobotView = RobotInfo & { live: RobotLive | null };
 
-/** 雲端指令狀態（對應 commands 資料表與 docs/protocol.md 的狀態機） */
+/** Cloud-side command status (mirrors the commands table and the state machine in docs/protocol.md) */
 export type CommandStatus = 'queued' | 'sent' | 'received' | 'completed' | 'failed' | 'rejected' | 'timed_out';
 export const TERMINAL_COMMAND_STATUS: ReadonlySet<CommandStatus> = new Set([
   'completed', 'failed', 'rejected', 'timed_out',
@@ -57,11 +57,11 @@ export interface CommandView {
 export interface IssueCommandRequest {
   type: CommandType;
   params?: Record<string, unknown>;
-  /** 覆寫預設有效期（毫秒），1 秒～5 分鐘 */
+  /** Override the default validity (ms), 1 second to 5 minutes */
   ttlMs?: number;
 }
 
-/** 參數同步狀態：desired 是雲端要的，reported 是機器人實際套用的 */
+/** Config sync state: desired is what the cloud wants, reported is what the robot actually applied */
 export interface ConfigView {
   robotId: string;
   desiredVersion: number;
@@ -80,7 +80,7 @@ export function configSync(c: ConfigView): ConfigSync {
   return c.reportedRejected.length > 0 ? 'partially_rejected' : 'synced';
 }
 
-/** 伺服器 → 瀏覽器 */
+/** Server -> browser */
 export type ServerMessage =
   | { type: 'snapshot'; robots: RobotLive[]; serverTime: number }
   | { type: 'robots'; robots: RobotLive[]; serverTime: number }
@@ -89,11 +89,11 @@ export type ServerMessage =
   | { type: 'config'; config: ConfigView }
   | { type: 'pong'; t: number };
 
-/** 瀏覽器 → 伺服器 */
+/** Browser -> server */
 export type ClientMessage =
-  /** 只收這些機器狗的更新；'*' 表示全部（地圖總覽） */
+  /** Only receive updates for these robots; '*' means all (map overview) */
   | { type: 'subscribe'; robots: string[] | '*' }
   | { type: 'ping'; t: number };
 
-/** 多久沒收到任何訊息就視為「失聯」（Last Will 之外的第二道判斷，前端顯示用） */
+/** Silence after which a robot is shown as "Stale" (a second check besides Last Will, for display) */
 export const STALE_AFTER_MS = 15_000;

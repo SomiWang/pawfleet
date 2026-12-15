@@ -22,7 +22,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 
-/* ── 頂列 ─────────────────────────── */
+/* ── Top bar ────────────────────────── */
 .topbar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
@@ -34,7 +34,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .conn-open { background: #e6f6ec; color: #1f7a45; }
 .conn-connecting, .conn-reconnecting { background: #fff4e0; color: #9a6400; }
 
-/* ── 統計列 ───────────────────────── */
+/* ── Stats bar ──────────────────────── */
 .stats-bar {
   display: flex; gap: 8px; padding: 10px 16px; overflow-x: auto;
   background: var(--panel); border-bottom: 1px solid var(--line);
@@ -50,7 +50,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .stat-label { font-size: 12px; color: var(--muted); }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
 
-/* ── 主版面：寬螢幕左右，窄螢幕上下 ─ */
+/* ── Main layout: side by side on wide screens, stacked on narrow ones ─ */
 .layout {
   flex: 1; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; padding: 12px;
@@ -70,7 +70,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .robot-list { max-height: 60vh; }
 }
 
-/* ── 地圖 ─────────────────────────── */
+/* ── Map ────────────────────────────── */
 .fleet-map { width: 100%; height: 100%; max-height: 100%; user-select: none; }
 .site-floor { fill: var(--floor); stroke: var(--line); stroke-width: 0.3; }
 .area { stroke-width: 0.25; }
@@ -93,7 +93,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .map-toggle { align-self: flex-start; padding: 0 6px; font-size: 12px; color: var(--muted); }
 .map-placeholder { color: var(--muted); }
 
-/* ── 側邊欄 ───────────────────────── */
+/* ── Sidebar ────────────────────────── */
 .tabs { display: flex; border-bottom: 1px solid var(--line); }
 .tabs button {
   flex: 1; padding: 10px; background: none; border: none; border-bottom: 2px solid transparent; color: var(--muted);
@@ -122,7 +122,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .battery-fill.low { background: #d64545; }
 .battery-text { font-size: 12px; width: 34px; text-align: right; }
 
-/* ── 詳細面板 ─────────────────────── */
+/* ── Detail panel ───────────────────── */
 .detail { padding: 14px 16px; overflow-y: auto; }
 .detail-head { display: flex; justify-content: space-between; gap: 8px; }
 .detail h2 { margin: 0; font-size: 17px; }
@@ -135,7 +135,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
 .hint { margin-top: 14px !important; padding: 8px 10px; background: var(--bg); border-radius: 8px; color: var(--muted); }
 
-/* ── 事件 ─────────────────────────── */
+/* ── Events ─────────────────────────── */
 .event-feed { list-style: none; margin: 0; padding: 4px 10px 10px; overflow-y: auto; flex: 1; }
 .event { display: flex; gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--line); font-size: 13px; align-items: baseline; }
 .event time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
@@ -144,7 +144,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .event-feed.compact { padding: 0; }
 .link { background: none; border: none; padding: 0; color: var(--accent); }
 
-/* ── 指令與參數（第 3 步） ─────────── */
+/* ── Commands and config (step 3) ───── */
 .topbar-right { display: flex; align-items: center; gap: 10px; }
 .fleet-estop { display: flex; align-items: center; gap: 6px; }
 .small { font-size: 12px; }

@@ -1,123 +1,126 @@
-# PawFleet：四足機器人車隊管理平台
+# PawFleet: fleet management for quadruped robots
 
-一個能同時監控、派任務、遠端控制 N 台機器狗的雲端平台。機器人一律用模擬器，重點放在雲端與平台：
-高併發連線、指令下發的可靠性、斷線重連、大量高頻遙測的儲存。
+A cloud platform for monitoring, tasking and remotely controlling N robot dogs at once. The robots are all simulated; the focus is the cloud and the platform:
+many concurrent connections, reliable command delivery, reconnects after disconnects, and storing large volumes of high-rate telemetry.
 
-> 目前進度：**第 3 步完成**。即時地圖之外，可以從網頁對單台或全隊下指令（暫停、返航、急停…），
-> 看到每個指令從送出、送達到結果的時間軸，也能遠端改參數並確認機器狗已套用。在 40% 掉封包下仍然每個指令都有正確結果、沒有重複執行。
+> Status: **step 3 done**. On top of the live map, the web UI can send commands to one robot or the whole fleet (pause, return to dock, e-stop…),
+> shows a timeline of each command from sent to delivered to result, and can change config remotely and confirm the robot applied it. At 40% packet loss every command still gets the correct result and nothing runs twice.
 
-![車隊即時地圖與遠端指令](docs/images/commands.png)
+![Live fleet map and remote commands](docs/images/commands.png)
 
-<sub>選取一台機器狗：藍線是最近的軌跡，右側可以下指令，每個指令顯示送出、機器狗收到、結果的時間；速度設 2.5 m/s 超過這個型號的上限，被機器狗拒絕。更多截圖：[軌跡與事件](docs/images/robot-detail.png)、[手機版地圖](docs/images/mobile.png)、[手機版指令](docs/images/commands-mobile.png)。</sub>
+<sub>One robot selected: the blue line is its recent track, and the right panel sends commands, each showing when it was sent, received by the robot, and finished. A speed of 2.5 m/s is above this model's limit, so the robot rejected it. More screenshots: [track and events](docs/images/robot-detail.png), [mobile map](docs/images/mobile.png), [mobile commands](docs/images/commands-mobile.png).</sub>
 
-## 架構
+## Architecture
 
 ```
- ┌──────────────┐  MQTT (QoS0 遙測 / QoS1 事件、指令、ack)   ┌──────────────┐
- │ 機器狗 × N    │ ◄──────────────────────────────────────► │  MQTT broker │
- │ （模擬器）    │   Last Will、retained 狀態與參數           │ 本機 Mosquitto│
- └──────────────┘                                            │ 雲端 IoT Core │
+ ┌──────────────┐  MQTT (QoS0 telemetry / QoS1 events,      ┌──────────────┐
+ │ Robot dogs×N │       commands, acks)                      │  MQTT broker │
+ │ (simulator)  │ ◄──────────────────────────────────────► │ local:       │
+ └──────────────┘   Last Will, retained status and config    │  Mosquitto   │
+                                                             │ cloud:       │
+                                                             │  IoT Core    │
                                                              └──────┬───────┘
-                                                                    │ $share/ 分攤訂閱
+                                                                    │ $share/ shared subscription
                                     ┌───────────────────────────────┴──┐
-                                    │ 後端 ingest：驗證、批次寫入、最新狀態 │
-                                    │ 後端 api：REST、WebSocket 推播        │
+                                    │ backend ingest: validate,         │
+                                    │   batch writes, latest state      │
+                                    │ backend api: REST, WebSocket push │
                                     └──────┬──────────────────┬───────┘
                                            │                  │
                                ┌───────────▼────────┐  ┌──────▼─────┐
                                │ PostgreSQL +        │  │ Redis      │
-                               │ TimescaleDB         │  │ 最新狀態    │
+                               │ TimescaleDB         │  │ live state │
                                └────────────────────┘  │ + pub/sub  │
                                                        └─────┬──────┘
-                                              每 500 ms 合併推播 │ WebSocket
+                                     merged push every 500 ms │ WebSocket
                                                        ┌─────▼──────┐
-                                                       │ React 地圖  │
+                                                       │ React map  │
                                                        └────────────┘
 ```
 
-### 後端的兩個角色
+### The backend's two roles
 
-後端是同一份程式，用 `ROLE` 環境變數決定跑哪些部分（預設 `all`，開發時一個程序全包）：
+The backend is one codebase; the `ROLE` environment variable decides which parts run (default `all`, one process for development):
 
-- **ingest**：用 shared subscription（`$share/ingest/fleet/+/telemetry`）收訊息，每則用 JSON Schema 驗證，
-  遙測每 500 ms 或滿 1000 筆用一次 `INSERT … SELECT FROM unnest(...)` 批次寫入；最新狀態每 250 ms 批次寫進 Redis 並廣播。
-  開多個 ingest 實例時 broker 自動分攤訊息。
-- **api**：REST API 與 WebSocket。每個實例從 Redis 訂閱狀態變動，自己維護一份快照，
-  每 500 ms 只把「這段時間有變動的機器狗」送給各瀏覽器（同一台變動多次只送最新一次）。
-  瀏覽器端用 CSS transition 補間，看起來是連續移動。
+- **ingest**: receives messages through a shared subscription (`$share/ingest/fleet/+/telemetry`) and validates each one against its JSON Schema.
+  Telemetry is batch-written every 500 ms or every 1000 rows with a single `INSERT … SELECT FROM unnest(...)`; the latest state is batch-written to Redis and broadcast every 250 ms.
+  With several ingest instances, the broker spreads messages across them.
+- **api**: REST API and WebSocket. Each instance subscribes to state changes in Redis and keeps its own snapshot;
+  every 500 ms it sends each browser only the robots that changed in that window (a robot that changed several times is sent once, with its latest state).
+  The browser tweens with CSS transitions, so movement looks continuous.
 
-兩個角色只透過 Redis 與資料庫溝通，可以各自水平擴充。
+The two roles only talk through Redis and the database, so each scales horizontally on its own.
 
-## 目錄
+## Layout
 
-| 路徑 | 內容 |
+| Path | Contents |
 |---|---|
-| [`docs/protocol.md`](docs/protocol.md) | MQTT topic、QoS、指令狀態機、desired/reported 參數同步 |
-| [`docs/schemas/`](docs/schemas/) | 每種訊息的 JSON Schema（權威規格） |
-| [`docs/decisions/`](docs/decisions/) | 架構決策紀錄（ADR）：為什麼用 Mosquitto + IoT Core、為什麼後端用 Node.js |
-| [`db/migrations/`](db/migrations/) | 資料庫 schema（hypertable、壓縮、保留期、每分鐘連續聚合、指令與稽核） |
-| [`infra/mosquitto/`](infra/mosquitto/) | broker 設定、以 clientId 綁定 topic 的 ACL |
-| [`packages/protocol/`](packages/protocol/) | 前後端與模擬器共用的 TypeScript 型別、topic 工具 |
-| [`simulator/`](simulator/) | 機器狗模擬器與開發工具 `fleetctl` |
-| [`backend/`](backend/) | 後端：MQTT 接收（ingest）、REST API、WebSocket 推播 |
-| [`web/`](web/) | React 前端：廠區即時地圖、機器狗清單與詳細資訊、事件（響應式，手機可用） |
+| [`docs/protocol.md`](docs/protocol.md) | MQTT topics, QoS, command state machine, desired/reported config sync |
+| [`docs/schemas/`](docs/schemas/) | JSON Schema for every message (the authoritative spec) |
+| [`docs/decisions/`](docs/decisions/) | Architecture decision records: why Mosquitto + IoT Core, why Node.js for the backend |
+| [`db/migrations/`](db/migrations/) | Database schema (hypertable, compression, retention, per-minute continuous aggregate, commands and audit log) |
+| [`infra/mosquitto/`](infra/mosquitto/) | Broker config and an ACL that binds topics to the clientId |
+| [`packages/protocol/`](packages/protocol/) | TypeScript types and topic helpers shared by frontend, backend and simulator |
+| [`simulator/`](simulator/) | Robot dog simulator and the `fleetctl` dev tool |
+| [`backend/`](backend/) | Backend: MQTT ingest, REST API, WebSocket push |
+| [`web/`](web/) | React frontend: live site map, robot list and details, events (responsive, works on phones) |
 
-## 快速開始
+## Quick start
 
-需要 Docker 與 Node.js 22 以上。
+Requires Docker and Node.js 22 or later.
 
 ```bash
 cp .env.example .env
-docker compose up -d          # Mosquitto、TimescaleDB、Redis（資料表由後端啟動時建立）
+docker compose up -d          # Mosquitto, TimescaleDB, Redis (tables are created by the backend on startup)
 npm install
-npm test                      # 模擬器與後端的測試（後端整合測試會在 db 裡另建 pawfleet_test）
+npm test                      # simulator and backend tests (backend integration tests create a separate pawfleet_test database)
 
-npm run dev:backend           # 後端 http://localhost:3000（終端機 1）
-npm run sim                   # 啟動 10 台機器狗（終端機 2）
-npm run dev:web               # 前端 http://localhost:5173（終端機 3）
+npm run dev:backend           # backend at http://localhost:3000 (terminal 1)
+npm run sim                   # start 10 robot dogs (terminal 2)
+npm run dev:web               # frontend at http://localhost:5173 (terminal 3)
 ```
 
-打開 http://localhost:5173 就能看到機器狗在平面圖上巡檢。也可以直接看 MQTT 訊息：`npm run fleetctl -- watch dog-003`。
+Open http://localhost:5173 to watch the robots patrol the floor plan. You can also watch the raw MQTT messages: `npm run fleetctl -- watch dog-003`.
 
 ### REST API
 
-| 路徑 | 內容 |
+| Path | Contents |
 |---|---|
-| `GET /api/site` | 廠區平面圖、巡檢路線、充電座 |
-| `GET /api/robots` | 全部機器狗與即時狀態 |
-| `GET /api/robots/:id` | 單台詳細資訊與參數（desired／reported） |
-| `GET /api/robots/:id/track?minutes=5` | 最近的移動軌跡（從 TimescaleDB 讀） |
-| `GET /api/events?robotId=&limit=` | 近期事件 |
-| `POST /api/robots/:id/commands` | 下指令 `{"type":"pause"}`、`{"type":"set_speed","params":{"speed":1.2}}`，回 202 與指令狀態 |
-| `GET /api/robots/:id/commands` | 這台最近的指令與結果 |
-| `GET /api/commands/:id` | 單一指令狀態 |
-| `GET /api/commands/stats?minutes=10` | 各狀態數量、平均送出次數、結果延遲 p50/p99 |
-| `POST /api/fleet/estop` | 全隊急停（不帶參數＝所有在線的；可帶 `robotIds`） |
-| `GET`／`PUT /api/robots/:id/config` | 參數 desired／reported 與同步狀態；PUT 只需送要改的欄位 |
-| `GET /api/metrics` | 每秒訊息數、端到端延遲 p50/p95/p99、批次寫入狀態、指令派送統計、WebSocket 推播統計 |
-| `WS /ws` | 連上先收快照，之後收增量更新、事件、指令狀態、參數變動；可送 `{"type":"subscribe","robots":["dog-001"]}` 只收部分 |
+| `GET /api/site` | Site floor plan, patrol routes, charging docks |
+| `GET /api/robots` | All robots with live state |
+| `GET /api/robots/:id` | One robot's details and config (desired / reported) |
+| `GET /api/robots/:id/track?minutes=5` | Recent track (read from TimescaleDB) |
+| `GET /api/events?robotId=&limit=` | Recent events |
+| `POST /api/robots/:id/commands` | Send a command, e.g. `{"type":"pause"}` or `{"type":"set_speed","params":{"speed":1.2}}`; returns 202 with the command status |
+| `GET /api/robots/:id/commands` | This robot's recent commands and results |
+| `GET /api/commands/:id` | One command's status |
+| `GET /api/commands/stats?minutes=10` | Counts per status, average attempts, result latency p50/p99 |
+| `POST /api/fleet/estop` | Fleet e-stop (no body = every online robot; or pass `robotIds`) |
+| `GET` / `PUT /api/robots/:id/config` | Config desired / reported and sync state; PUT takes only the fields to change |
+| `GET /api/metrics` | Messages per second, end-to-end latency p50/p95/p99, batch writer state, dispatcher stats, WebSocket push stats |
+| `WS /ws` | Sends a snapshot on connect, then deltas, events, command status and config changes; send `{"type":"subscribe","robots":["dog-001"]}` to receive only some robots |
 
-### 指令可靠性測試
+### Command reliability test
 
 ```bash
 npm run reliability -w backend -- --commands 200 --drop 0.2 --latency 200
 ```
 
-經由正式 REST API 對所有在線機器狗下 200 個指令，同時透過模擬器控制 API 開啟掉封包與延遲，
-最後比對「機器狗實際執行的次數」與「雲端記錄為完成的數量」。開發機實測（10 台，每個指令有效期 20 秒）：
+Sends 200 commands to every online robot through the real REST API while turning on packet loss and latency via the simulator control API,
+then compares "times the robots actually executed" with "commands the cloud recorded as completed". Results on a dev machine (10 robots, 20 s validity per command):
 
-| 掉封包／延遲 | 結果 | 送出次數 | 下指令 → 收到結果 | 機器狗擋下的重複 | 執行次數 = 完成數 |
+| Loss / latency | Result | Attempts | Command → result | Duplicates blocked by robots | Executed = completed |
 |---|---|---|---|---|---|
-| 0%／0 ms | 200 完成 | 全部 1 次 | p50 48 ms、p99 63 ms | 0 | 200 = 200 |
-| 20%／≤200 ms | 200 完成 | 67% 1 次，最多 6 次 | p50 275 ms、p99 8.5 秒 | 55 | 200 = 200 |
-| 40%／≤200 ms | 200 完成 | 最多 13 次 | p50 2.3 秒、p99 18.8 秒 | 141 | 200 = 200 |
+| 0% / 0 ms | 200 completed | all 1 | p50 48 ms, p99 63 ms | 0 | 200 = 200 |
+| 20% / ≤200 ms | 200 completed | 67% once, at most 6 | p50 275 ms, p99 8.5 s | 55 | 200 = 200 |
+| 40% / ≤200 ms | 200 completed | at most 13 | p50 2.3 s, p99 18.8 s | 141 | 200 = 200 |
 
-第一版在 40% 時有 3 個指令被判定逾時，但機器狗其實已經執行（結果 ack 一直被丟掉）。
-修正方式是過期後再重送 10 秒「問結果」：機器狗先去重再判斷到期，所以會重發當時的結果（見 `docs/protocol.md`）。
+The first version marked 3 commands as timed out at 40% loss even though the robots had executed them (their result acks kept getting dropped).
+The fix is to keep resending for 10 s after expiry to "ask for the result": the robot dedups before checking expiry, so it resends the original result (see `docs/protocol.md`).
 
-模擬器也可以跑在容器裡：`docker compose --profile sim up -d`。
+The simulator can also run in a container: `docker compose --profile sim up -d`.
 
-### 直接用 MQTT 下指令（除錯工具 `fleetctl`）
+### Sending commands over MQTT directly (`fleetctl` debug tool)
 
 ```bash
 npm run fleetctl -- cmd dog-003 pause
@@ -127,92 +130,92 @@ npm run fleetctl -- cmd dog-003 estop
 npm run fleetctl -- config dog-003 '{"patrolSpeed":0.8,"returnBatteryThreshold":30}'
 ```
 
-平常從網頁或 REST API 下指令即可；`fleetctl` 繞過後端、直接以後端身分發 MQTT，用來單獨測試機器狗端。它的重送邏輯與後端派送器相同：送出 → 等 ack → 逾時用同一個 commandId 重送 → 到期仍無結果判定 timed_out。
+Normally commands go through the web UI or the REST API. `fleetctl` bypasses the backend and publishes MQTT as the backend would, to test the robot side on its own. Its resend logic matches the backend dispatcher: send → wait for ack → resend with the same commandId on timeout → timed_out if still no result at expiry.
 
-### 故障注入（展示「故意弄壞它」）
+### Fault injection ("break it on purpose")
 
-模擬器在 `localhost:8090` 開一個控制 API：
+The simulator serves a control API on `localhost:8090`:
 
 ```bash
-curl -XPOST localhost:8090/faults -d '{"dropRate":0.2,"latencyMs":300}'   # 20% 掉封包 + 最多 300 ms 延遲
-curl -XPOST localhost:8090/faults -d '{"disconnectRatePerMin":0.05}'      # 每台每分鐘 5% 機率突然斷線
-curl -XPOST localhost:8090/disconnect -d '{"count":3}'                    # 立刻讓 3 台斷線（觸發 Last Will）
+curl -XPOST localhost:8090/faults -d '{"dropRate":0.2,"latencyMs":300}'   # 20% packet loss + up to 300 ms latency
+curl -XPOST localhost:8090/faults -d '{"disconnectRatePerMin":0.05}'      # each robot has a 5% chance per minute of a sudden disconnect
+curl -XPOST localhost:8090/disconnect -d '{"count":3}'                    # drop 3 robots now (triggers the Last Will)
 curl localhost:8090/stats
-docker compose restart mosquitto                                          # 重啟 broker，看全隊重連
+docker compose restart mosquitto                                          # restart the broker and watch the fleet reconnect
 ```
 
-壓測用的大批機器狗（例如 `ROBOT_COUNT=1000 ROBOT_ID_PREFIX=load CONTROL_PORT=8091 npm run sim`）會被後端自動登記，
-測完用 `scripts/remove-sim-robots.sh load 1000` 清掉 broker、Redis、資料庫裡的資料。
+Large load-test batches (e.g. `ROBOT_COUNT=1000 ROBOT_ID_PREFIX=load CONTROL_PORT=8091 npm run sim`) are auto-registered by the backend;
+afterwards, `scripts/remove-sim-robots.sh load 1000` clears their data from the broker, Redis and the database.
 
-## 模擬器設定（環境變數）
+## Simulator settings (environment variables)
 
-| 變數 | 預設 | 說明 |
+| Variable | Default | Description |
 |---|---|---|
-| `ROBOT_COUNT` | 10 | 機器狗台數 |
-| `ROBOT_ID_PREFIX` / `ROBOT_ID_OFFSET` | `dog` / 1 | ID 格式 `dog-001` |
-| `AUTO_PATROL` | true | 啟動後自動沿預設路線循環巡檢 |
-| `BATTERY_DRAIN` | 1 | 耗電倍率；展示自動返航時可調到 20 |
-| `FALL_RATE_PER_HOUR` | 0.5 | 每台每小時跌倒機率（跌倒 8 秒後自動恢復） |
-| `DROP_RATE` / `LATENCY_MS` / `DISCONNECT_RATE` | 0 | 故障注入初始值（之後可用控制 API 改） |
-| `KEEPALIVE_SEC` | 10 | MQTT keepalive；決定無聲斷線多久後被判定離線 |
-| `STARTUP_SPREAD_MS` | 台數 × 20，上限 10 秒 | 把啟動連線攤開，避免同時湧入 |
+| `ROBOT_COUNT` | 10 | Number of robots |
+| `ROBOT_ID_PREFIX` / `ROBOT_ID_OFFSET` | `dog` / 1 | ID format `dog-001` |
+| `AUTO_PATROL` | true | Patrol the default routes in a loop after startup |
+| `BATTERY_DRAIN` | 1 | Battery drain multiplier; set to 20 to demo auto-return |
+| `FALL_RATE_PER_HOUR` | 0.5 | Chance per robot per hour of falling (recovers automatically after 8 s) |
+| `DROP_RATE` / `LATENCY_MS` / `DISCONNECT_RATE` | 0 | Initial fault injection values (changeable later through the control API) |
+| `KEEPALIVE_SEC` | 10 | MQTT keepalive; decides how soon a silent disconnect is detected |
+| `STARTUP_SPREAD_MS` | robots × 20, max 10 s | Spreads out initial connections so they do not all arrive at once |
 
-## 已驗證的行為
+## Verified behavior
 
-在開發機（Docker 本機 Mosquitto）上實測：
+Measured on a dev machine (local Mosquitto in Docker):
 
-| 情境 | 結果 |
+| Scenario | Result |
 |---|---|
-| 正常下指令 | `received` → `completed`，約 50 ms |
-| 狀態不允許（巡檢中下 `resume`） | `rejected / invalid_state` |
-| 參數超出硬體範圍（`telemetryIntervalMs: 50`） | 其他欄位套用，該欄位列在 `reported.rejected` |
-| 30% 掉封包 + 300 ms 延遲，連下 4 次指令 | 全部最終 `completed`，最多重送到第 3 次；重送不會重複執行 |
-| 用 dog-001 的身分發布 dog-002 的 topic | ACL 擋下，訂閱端收不到 |
-| 讓 2 台突然斷線 | broker 立刻送出 Last Will（`reason: lwt`），1 秒內退避重連回線上 |
-| 重啟 broker | 10 台在 2 秒內全部重連 |
-| 1000 台、每台每秒 1 筆遙測 | 全部連線，約 1,000 則/秒；模擬器約 130 MB 記憶體，Mosquitto 約 15 MB |
+| Normal command | `received` → `completed`, about 50 ms |
+| State does not allow it (`resume` while patrolling) | `rejected / invalid_state` |
+| Config beyond hardware limits (`telemetryIntervalMs: 50`) | Other fields applied; that field listed in `reported.rejected` |
+| 30% packet loss + 300 ms latency, 4 commands in a row | All eventually `completed`, at most 3 attempts; resends never run twice |
+| Publishing to dog-002's topic as dog-001 | Blocked by the ACL; subscribers never see it |
+| 2 robots disconnect suddenly | The broker sends the Last Will at once (`reason: lwt`); they reconnect with backoff within 1 s |
+| Broker restart | All 10 robots reconnect within 2 s |
+| 1000 robots, 1 telemetry message per robot per second | All connected, about 1,000 msg/s; simulator about 130 MB RAM, Mosquitto about 15 MB |
 
-第 2 步（後端與前端）實測：
+Step 2 (backend and frontend) measurements:
 
-| 情境 | 結果 |
+| Scenario | Result |
 |---|---|
-| 20 台，含跌倒與低電量 | 地圖即時移動；事件去重後寫入資料庫並立即推到瀏覽器 |
-| 20 台時的端到端延遲（機器人送出 → 後端收到） | p50 1 ms、p99 44 ms |
-| 1000 台經過完整後端 | 約 1,020 則/秒全部寫入，延遲 p50 4 ms、p99 11 ms；每批約 480 筆、一次 INSERT 7 ms；後端約 150 MB 記憶體 |
-| 1000 台時一個瀏覽器的推播量 | 每秒 2 次、每次約 500 台、約 218 KB/s（之後可做差量編碼或只推可視範圍） |
-| 讓 3 台突然斷線 | 資料庫記錄 `lwt` 離線與重新上線；重啟後端時 retained 快照不會被誤記成上下線歷史 |
+| 20 robots, with falls and low battery | Map moves live; events are deduplicated, stored and pushed to the browser immediately |
+| End-to-end latency at 20 robots (robot sends → backend receives) | p50 1 ms, p99 44 ms |
+| 1000 robots through the full backend | About 1,020 msg/s all stored, latency p50 4 ms, p99 11 ms; about 480 rows per batch, 7 ms per INSERT; backend about 150 MB RAM |
+| Push volume to one browser at 1000 robots | 2 pushes per second, about 500 robots each, about 218 KB/s (delta encoding or viewport-only pushes could come later) |
+| 3 robots disconnect suddenly | The database records the `lwt` offline and the reconnect; retained snapshots are not mistaken for connect/disconnect history when the backend restarts |
 
-以上是開發機單次測量（Docker 本機），正式壓測（逐步加量找上限、瓶頸分析）在第 6 步。
+These are single runs on a dev machine (local Docker). Proper load testing (ramping up to find the limit, bottleneck analysis) is step 6.
 
-## 設計重點（摘要，細節見 `docs/protocol.md`）
+## Design highlights (summary; details in `docs/protocol.md`)
 
-- **QoS**：遙測 QoS 0（下一秒就補上）；事件、指令、ack QoS 1 加應用層 ID 去重；不用 QoS 2（IoT Core 不支援）。
-- **指令可靠性**：commandId 重送不變、機器人端 LRU 去重、`expiresAt` 晚到即丟、急停不受到期與狀態限制。
-- **持久 session**：機器人用 `clean: false`，離線期間的指令由 broker 保留，重連後送達再由 `expiresAt` 判斷要不要執行。
-- **斷線**：Last Will（retained）標示離線；重連用指數退避加 full jitter，上限 30 秒。
-- **參數同步**：desired/reported 皆 retained、帶單調遞增 version，概念與 AWS IoT Device Shadow 相同。
-- **資料**：遙測進 TimescaleDB hypertable，7 天後壓縮、90 天後刪除；圖表讀每分鐘連續聚合，並以 seq 跨度估算收包率。
-- **資安**：MQTT 不允許匿名，ACL 以 clientId 綁定 topic；後端再檢查 payload 的 robotId 與 topic 一致；稽核紀錄 append-only。
-- **不信任輸入**：所有進來的 MQTT 訊息用 `docs/schemas` 驗證，不合格的記數丟棄；亂序到達的舊遙測照樣寫進歷史，但不會蓋掉最新位置。
-- **背壓**：資料庫變慢時遙測暫存在記憶體（上限 5 萬筆，超過丟最舊的並記數）；瀏覽器網路慢時跳過該輪推播，下一輪送最新狀態。
-- **retained 與 shared subscription**：MQTT 5 規定 shared subscription 不送 retained 訊息，所以後端啟動時另用一般訂閱
-  （帶 subscription identifier）讀一次上線狀態快照，讀完退訂。
-- **指令派送以資料庫為準**：API 只寫入 `commands` 並叫醒派送器；派送器用 `FOR UPDATE SKIP LOCKED` 掃描、重送、判定逾時，
-  可多實例、可重啟接手。機器狗端以 commandId 去重，所以重送永遠安全（at-least-once 傳送 + 冪等執行 ≈ exactly-once 效果）。
-- **急停**：最高優先、重送間隔 500 ms、機器狗端不看到期時間；網頁有「全隊急停」（按兩次確認，不用瀏覽器對話框）。
-- **Last Will 的漏網之魚**：broker 當掉時不會送 Last Will，後端 60 秒沒收到消息就自行判定離線。
-- **資料庫 migration**：後端啟動時依序執行 `db/migrations`，用 advisory lock 避免多實例同時執行；
-  TimescaleDB 連續聚合不能在 transaction 內建立，這類檔案標記 `migrate:no-transaction` 後逐句執行。
-- **地圖用 SVG 而不是 Leaflet**：巡檢場域是室內平面圖、座標單位是公尺，SVG 直接用同一個座標系，不需要經緯度投影。
+- **QoS**: telemetry is QoS 0 (the next second fills the gap); events, commands and acks are QoS 1 plus application-level ID dedup; no QoS 2 (IoT Core does not support it).
+- **Command reliability**: commandId stays the same on resend, robots dedup with an LRU, late commands are dropped by `expiresAt`, and e-stop ignores expiry and state.
+- **Persistent sessions**: robots connect with `clean: false`, so the broker keeps commands while they are offline and delivers them on reconnect; `expiresAt` then decides whether they still run.
+- **Disconnects**: a retained Last Will marks the robot offline; reconnects use exponential backoff with full jitter, capped at 30 s.
+- **Config sync**: desired and reported are both retained and carry a monotonically increasing version, the same idea as AWS IoT Device Shadow.
+- **Data**: telemetry goes into a TimescaleDB hypertable, compressed after 7 days and dropped after 90; charts read a per-minute continuous aggregate, and the delivery rate is estimated from the seq span.
+- **Security**: no anonymous MQTT; the ACL binds topics to the clientId, and the backend also checks that the payload's robotId matches the topic; the audit log is append-only.
+- **Untrusted input**: every incoming MQTT message is validated against `docs/schemas` and invalid ones are counted and dropped; stale telemetry arriving out of order still goes into history but never overwrites the latest position.
+- **Backpressure**: when the database slows down, telemetry is buffered in memory (up to 50,000 rows; beyond that the oldest are dropped and counted); a browser on a slow network skips a push round and gets the latest state in the next one.
+- **Retained messages vs shared subscriptions**: MQTT 5 does not deliver retained messages to shared subscriptions, so on startup the backend uses a normal subscription
+  (with a subscription identifier) to read the online-status snapshot once, then unsubscribes.
+- **Command dispatch backed by the database**: the API only inserts into `commands` and wakes the dispatcher; the dispatcher scans, resends and times out with `FOR UPDATE SKIP LOCKED`,
+  so it can run as several instances and pick up after a restart. Robots dedup by commandId, so resending is always safe (at-least-once delivery + idempotent execution ≈ exactly-once effect).
+- **E-stop**: highest priority, 500 ms resend interval, and the robot ignores its expiry; the web UI has a fleet e-stop (two clicks to confirm, no browser dialog).
+- **The gap in Last Will**: a crashed broker sends no Last Will, so the backend marks a robot offline on its own after 60 s without messages.
+- **Database migrations**: the backend runs `db/migrations` in order on startup, with an advisory lock so several instances never run them at once;
+  TimescaleDB continuous aggregates cannot be created inside a transaction, so such files are marked `migrate:no-transaction` and run statement by statement.
+- **SVG instead of Leaflet for the map**: the patrol site is an indoor floor plan in meters, so SVG uses the same coordinate system directly with no lat/long projection.
 
-## 開發步驟
+## Roadmap
 
-1. ✅ 地基：Docker Compose、通訊協定與 schema、資料庫、模擬器
-2. ✅ 最細完整路徑：後端接收遙測 → TimescaleDB 與 Redis → WebSocket → React 地圖
-3. ✅ 指令與參數：後端指令服務狀態機、重送排程、參數對帳介面、全隊急停、可靠性測試
-4. 3D 姿態檢視（約 2～3 天）：點一台機器狗開 3D 視窗（React Three Fiber），顯示簡化的四足模型；
-   模擬器在遙測加送機身傾角（roll／pitch）與四條腿的關節角度，跌倒時看得出機身翻倒
-5. 任務、歷史圖表、JWT 登入與三種角色、稽核紀錄
-6. 壓測與數據：1000 台、故障注入、p50/p99
-7. 上 AWS：Terraform、IoT Core、TLS、GitHub Actions
-8. 包裝：架構圖、展示影片
+1. ✅ Foundation: Docker Compose, protocol and schemas, database, simulator
+2. ✅ Thinnest end-to-end path: backend telemetry ingest → TimescaleDB and Redis → WebSocket → React map
+3. ✅ Commands and config: backend command state machine, resend scheduling, config reconciliation UI, fleet e-stop, reliability test
+4. 3D pose viewer (about 2–3 days): click a robot to open a 3D view (React Three Fiber) with a simplified quadruped model;
+   the simulator adds body tilt (roll / pitch) and the joint angles of all four legs to telemetry, so a fall shows the body tipping over
+5. Missions, history charts, JWT login with three roles, audit log
+6. Load testing and numbers: 1000 robots, fault injection, p50/p99
+7. Move to AWS: Terraform, IoT Core, TLS, GitHub Actions
+8. Packaging: architecture diagram, demo video

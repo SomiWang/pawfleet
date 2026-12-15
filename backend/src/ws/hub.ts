@@ -6,19 +6,19 @@ import { REDIS_KEYS } from '../lib/redisKeys.ts';
 
 interface Client {
   ws: WebSocket;
-  /** null = 全部 */
+  /** null = all */
   filter: Set<string> | null;
-  /** 這個客戶端還沒收到的變動 */
+  /** Changes this client has not received yet */
   pending: Set<string>;
   skippedTicks: number;
 }
 
 /**
- * WebSocket 推播中心（每個 API 實例一個）：
- * - 從 Redis pub/sub 收 ingest 廣播的狀態變動，合併到自己的記憶體快照。
- * - 每 pushIntervalMs 把每個客戶端「還沒收到的變動」一次送出（同一台在這段時間變動多次只送最新一次）。
- * - 客戶端可以只訂閱部分機器狗（例如詳細頁），減少流量。
- * - 慢客戶端（送不出去的資料堆太多）這一輪先跳過，變動留著，下一輪送最新狀態，不會無限堆積記憶體。
+ * WebSocket push hub (one per API instance):
+ * - Receives state changes broadcast by ingest over Redis pub/sub and merges them into its in-memory snapshot.
+ * - Every pushIntervalMs, sends each client its pending changes at once (a robot that changed several times in that window is sent only once, with the latest state).
+ * - A client can subscribe to only some robots (e.g. the detail view) to cut traffic.
+ * - Slow clients (too much unsent data) are skipped this round; changes are kept and the next round sends the latest state, so memory never grows without bound.
  */
 export class WsHub {
   private readonly state = new Map<string, RobotLive>();
@@ -28,13 +28,13 @@ export class WsHub {
 
   constructor(
     private readonly redis: Redis,
-    /** pub/sub 需要專用連線 */
+    /** pub/sub needs a dedicated connection */
     private readonly sub: Redis,
     private readonly opts: { pushIntervalMs: number; maxBufferedBytes: number },
   ) {}
 
   async start(): Promise<void> {
-    // 先訂閱再讀快照，避免兩者之間的變動漏掉（重複收到沒關係，以 ts 較新的為準）
+    // Subscribe before reading the snapshot so no change in between is missed (duplicates are fine; the newer ts wins)
     this.sub.on('message', (channel, message) => this.onRedisMessage(channel, message));
     await this.sub.subscribe(
       REDIS_KEYS.stateChannel,
@@ -47,20 +47,20 @@ export class WsHub {
     this.timer = setInterval(() => this.push(), this.opts.pushIntervalMs);
   }
 
-  /** 測試用：直接注入變動 */
+  /** For tests: inject changes directly */
   onRedisMessage(channel: string, message: string): void {
     if (channel === REDIS_KEYS.stateChannel) {
       for (const l of JSON.parse(message) as RobotLive[]) {
         if (this.merge(l)) for (const c of this.clients) if (!c.filter || c.filter.has(l.id)) c.pending.add(l.id);
       }
     } else if (channel === REDIS_KEYS.eventsChannel) {
-      // 事件量低且重要，立即推送不節流
+      // Events are low-rate and important: push immediately, no throttling
       const event = JSON.parse(message) as RobotEvent;
       this.stats.events++;
       const out = JSON.stringify({ type: 'event', event } satisfies ServerMessage);
       for (const c of this.clients) if (!c.filter || c.filter.has(event.robotId)) this.send(c, out);
     } else if (channel === REDIS_KEYS.commandsChannel) {
-      // 指令狀態變動：使用者正在等結果，立即推送
+      // Command status changes: the user is waiting for the result, push immediately
       const command = JSON.parse(message) as CommandView;
       const out = JSON.stringify({ type: 'command', command } satisfies ServerMessage);
       for (const c of this.clients) if (!c.filter || c.filter.has(command.robotId)) this.send(c, out);
@@ -71,7 +71,7 @@ export class WsHub {
     }
   }
 
-  /** 回傳是否有更新 */
+  /** Returns whether anything was updated */
   private merge(l: RobotLive): boolean {
     const cur = this.state.get(l.id);
     if (cur && cur.lastSeen > l.lastSeen) return false;

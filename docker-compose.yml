@@ -1,7 +1,7 @@
 name: pawfleet
 
 services:
-  # 由 .env 產生 Mosquitto 的雜湊密碼檔，避免把密碼寫進版控
+  # Generates Mosquitto's hashed password file from .env so no password is committed
   mosquitto-init:
     image: eclipse-mosquitto:2
     env_file: .env
@@ -16,8 +16,8 @@ services:
       mosquitto-init:
         condition: service_completed_successfully
     ports:
-      - "1883:1883"   # MQTT（機器人、後端）
-      - "9001:9001"   # MQTT over WebSocket（除錯用）
+      - "1883:1883"   # MQTT (robots, backend)
+      - "9001:9001"   # MQTT over WebSocket (debugging)
     volumes:
       - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./infra/mosquitto/acl:/mosquitto/config/acl:ro
@@ -56,14 +56,14 @@ services:
       retries: 10
     restart: unless-stopped
 
-  # 模擬器：docker compose --profile sim up
+  # Simulator: docker compose --profile sim up
   simulator:
     profiles: ["sim"]
     build:
       context: .
       dockerfile: simulator/Dockerfile
     ports:
-      - "127.0.0.1:8090:8090"   # 模擬器控制 API（故障注入）
+      - "127.0.0.1:8090:8090"   # simulator control API (fault injection)
     depends_on:
       mosquitto:
         condition: service_healthy

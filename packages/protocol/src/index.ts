@@ -1,7 +1,7 @@
 /**
- * PawFleet 通訊協定 v1 的 TypeScript 型別。
- * 權威規格是 docs/schemas/*.schema.json，這裡的型別必須與之一致；
- * simulator 的測試會用 schema 驗證實際產生的訊息，確保兩者沒有漂移。
+ * TypeScript types for PawFleet protocol v1.
+ * The authoritative spec is docs/schemas/*.schema.json and these types must match it;
+ * the simulator tests validate generated messages against the schemas so the two never drift apart.
  */
 
 export const PROTOCOL_VERSION = 1 as const;
@@ -21,9 +21,9 @@ export interface Point {
 }
 
 export interface RobotConfig {
-  /** 巡檢速度 m/s */
+  /** Patrol speed, m/s */
   patrolSpeed?: number;
-  /** 電量低於此值自動返航（%） */
+  /** Return to dock automatically below this battery level (%) */
   returnBatteryThreshold?: number;
   telemetryIntervalMs?: number;
 }
@@ -132,10 +132,10 @@ export interface ConfigReported {
   rejected?: string[];
 }
 
-/** 終態：收到後不會再有同一 commandId 的 ack 改變結果 */
+/** Final states: once reached, no later ack for the same commandId changes the result */
 export const TERMINAL_ACK: ReadonlySet<AckStatus> = new Set(['completed', 'failed', 'rejected']);
 
-/** 預設指令有效期（毫秒）。estop 雖然有 expiresAt，但機器人不看它。 */
+/** Default command validity (ms). estop has an expiresAt too, but the robot ignores it. */
 export const DEFAULT_COMMAND_TTL_MS: Record<CommandType, number> = {
   pause: 10_000,
   resume: 10_000,
@@ -148,8 +148,8 @@ export const DEFAULT_COMMAND_TTL_MS: Record<CommandType, number> = {
 };
 
 /**
- * 每種指令在哪些機器人狀態下可以執行。機器人端以此為準（不合法回 rejected/invalid_state），
- * 前端用同一份表決定按鈕能不能按，兩邊不會不一致。
+ * Which robot states allow each command. The robot enforces this (invalid ones get rejected/invalid_state),
+ * and the frontend uses the same table to enable or disable buttons, so the two never disagree.
  */
 export const COMMAND_ALLOWED_STATES: Record<CommandType, ReadonlySet<RobotState> | 'any'> = {
   pause: new Set(['patrolling', 'returning']),
@@ -168,7 +168,7 @@ export function commandAllowed(type: CommandType, state: RobotState | null | und
   return state != null && allowed.has(state);
 }
 
-/** 雲端重送間隔（毫秒）：急停要更積極 */
+/** Cloud resend interval (ms): e-stop is more aggressive */
 export const COMMAND_RETRY_MS = { normal: 2000, emergency: 500 } as const;
 
 export const COMMAND_TYPES = Object.keys(DEFAULT_COMMAND_TTL_MS) as CommandType[];
@@ -185,7 +185,7 @@ export const topics = {
   configReported: (robotId: string) => `fleet/${robotId}/config/reported`,
 } as const;
 
-/** 後端訂閱用的萬用 topic；加上 $share/{group}/ 前綴即可多 worker 分攤 */
+/** Wildcard topics the backend subscribes to; prefix with $share/{group}/ to share the load across workers */
 export const wildcard = {
   telemetry: 'fleet/+/telemetry',
   status: 'fleet/+/status',
@@ -211,7 +211,7 @@ const KIND_BY_SUFFIX: Record<string, TopicKind> = {
   'config/reported': 'configReported',
 };
 
-/** 解析 topic，取得 robotId 與種類；不符合規格回傳 null */
+/** Parse a topic into robotId and kind; returns null if it does not match the spec */
 export function parseTopic(topic: string): { robotId: string; kind: TopicKind } | null {
   const m = TOPIC_RE.exec(topic);
   if (!m) return null;

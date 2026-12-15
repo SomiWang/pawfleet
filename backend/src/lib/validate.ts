@@ -13,8 +13,8 @@ import type {
 } from '@pawfleet/protocol';
 
 /**
- * 進來的 MQTT 訊息一律用 docs/schemas 的 JSON Schema 驗證；
- * schema 是前後端與機器人之間的契約，不合格的訊息記數後丟棄，不讓髒資料進資料庫。
+ * Every incoming MQTT message is validated against the JSON Schemas in docs/schemas;
+ * the schemas are the contract between frontend, backend and robots. Invalid messages are counted and dropped so bad data never reaches the database.
  */
 const addFormats = addFormatsModule as unknown as (ajv: Ajv2020) => void;
 const dir = fileURLToPath(new URL('../../../docs/schemas/', import.meta.url));
@@ -38,7 +38,7 @@ export const isConfigReported = get<ConfigReported>('config-reported');
 export const isCommand = get<Command>('command');
 export const isConfigDesired = get<ConfigDesired>('config-desired');
 
-/** 取出上一次驗證失敗的原因（給 API 回傳 400 用） */
+/** Reason for the last validation failure (for API 400 responses) */
 export function ajvErrors(fn: unknown): string[] {
   const errors = (fn as ValidateFunction).errors ?? [];
   return errors.map((e) => `${e.instancePath || '/'} ${e.message ?? ''}`.trim());

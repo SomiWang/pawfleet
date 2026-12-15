@@ -2,7 +2,7 @@ import type pg from 'pg';
 import type { AckReason, CommandType, RobotConfig } from '@pawfleet/protocol';
 import type { CommandStatus, CommandView, ConfigView } from '@pawfleet/protocol/api';
 
-/** commands 資料表的欄位 → API 格式（時間一律 epoch 毫秒） */
+/** commands table row -> API shape (all times are epoch milliseconds) */
 export const COMMAND_COLUMNS = `
   id, robot_id AS "robotId", type, params, priority, status, reject_reason AS "rejectReason", attempts,
   (extract(epoch FROM issued_at) * 1000)::float8 AS "issuedAt",

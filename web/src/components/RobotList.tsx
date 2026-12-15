@@ -15,7 +15,7 @@ export function RobotList({
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
-  // 需要注意的排前面：異常、急停、失聯…
+  // Robots that need attention first: fault, e-stopped, stale…
   const sorted = [...robots].sort((a, b) => {
     const d = STATE_ORDER.indexOf(displayState(a, serverNow)) - STATE_ORDER.indexOf(displayState(b, serverNow));
     return d !== 0 ? d : a.id.localeCompare(b.id);
@@ -38,7 +38,7 @@ export function RobotList({
           </li>
         );
       })}
-      {sorted.length === 0 && <li className="empty">沒有符合的機器狗</li>}
+      {sorted.length === 0 && <li className="empty">No matching robots</li>}
     </ul>
   );
 }
