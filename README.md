@@ -220,6 +220,13 @@ and the backend drops them from the live view (their history stays). Measured wi
 | 100 | dev machine (4 vCPU, local Docker) | 100 | 1 / 6 ms | 0 |
 | 500 | dev machine | 496 | 3 / 7 ms | 0 |
 | 1000 | dev machine | 1000 | 10 / 18 ms | 0 |
+| 100 | AWS EC2 t4g.small (2 vCPU, 2 GB), Tokyo | 99 | 2 / 57 ms (right after a restart) | 0 |
+| 500 | AWS EC2 t4g.small | 500 | 4 / 9 ms | 0 |
+| 1000 | AWS EC2 t4g.small | 1000 | 11 / 27 ms | 0 |
+
+On the t4g.small at 1000 robots, each container stayed under 8% CPU (backend 6.5%, simulator 7.3%, Mosquitto 2.2%, PostgreSQL 3.4%, as `docker stats` reports them),
+the whole machine used 679 MB of memory with no swap, the load average was 0.52, and no container restarted. That is within the instance's sustained CPU baseline,
+so the platform is nowhere near its limit at this size; finding the real ceiling is step 6.
 
 ![1000 robots on the map](docs/images/fleet-1000.png)
 
