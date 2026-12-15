@@ -108,6 +108,12 @@ export class RobotModel {
   heading = 0;
   battery: number;
   speed = 0;
+  /**
+   * Set when the robot reaches a corner of its planned path (a waypoint or a turn around a wall).
+   * The agent then reports at once, so the cloud's track passes through every corner instead of
+   * cutting across it between two periodic reports. Cleared by takeCorner().
+   */
+  private atCorner = false;
   state: RobotState = 'idle';
   seq = 0;
 
@@ -305,6 +311,7 @@ export class RobotModel {
     }
     if (dist <= stepLen + ARRIVE_EPS) {
       this.pos = { x: goal.x, y: goal.y };
+      this.atCorner = true;
       this.plan.shift();
       this.newLeg();
       if (this.plan.length === 0) {
@@ -314,6 +321,13 @@ export class RobotModel {
     } else {
       this.pos = { x: this.pos.x + (dx / dist) * stepLen, y: this.pos.y + (dy / dist) * stepLen };
     }
+  }
+
+  /** True once per corner reached since the last call */
+  takeCorner(): boolean {
+    const c = this.atCorner;
+    this.atCorner = false;
+    return c;
   }
 
   private newLeg(): void {

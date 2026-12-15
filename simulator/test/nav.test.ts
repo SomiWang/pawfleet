@@ -83,6 +83,21 @@ describe('robot navigation', () => {
     expect(r.floor).toBe(2);
   });
 
+  it('flags every corner of its path exactly once, at the corner itself (for report-on-turn telemetry)', () => {
+    const { r } = robot();
+    const dock = { ...r.pos };
+    r.startMission({ id: 'm', waypoints: [{ x: 16, y: 20 }], loop: false, floor: 1 }, now);
+    const expected = planTrip({ floor: 1, pos: dock }, { floor: 1, pos: { x: 16, y: 20 } })!.filter((s) => s.kind === 'walk').map((s) => s.to);
+    const corners: Array<{ x: number; y: number }> = [];
+    // 1 s steps: the robot covers well over a meter per tick, as at a high sim speed
+    for (let i = 0; i < 500 && r.mission; i++) {
+      r.tick(1000, now + i * 1000);
+      if (r.takeCorner()) corners.push({ ...r.pos });
+      expect(r.takeCorner()).toBe(false);
+    }
+    expect(corners).toEqual(expected);
+  });
+
   it('chaos: an obstacle stops the robot for a while, then it carries on', () => {
     const chaos: Chaos = { fallRatePerHour: 0, obstacleRatePerHour: 3_600_000, sensorFaultRatePerHour: 0, speedJitter: 0 };
     const { r, events } = robot({ chaos, start: { x: 8, y: 8 }, rng: () => 0 });

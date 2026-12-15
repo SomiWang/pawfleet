@@ -153,7 +153,9 @@ export class RobotAgent {
   /** Called by the global tick: advance the model and send telemetry when due */
   tick(dtMs: number, now: number): void {
     this.robot.tick(dtMs, now);
-    if (now - this.lastTelemetryAt >= this.robot.config.telemetryIntervalMs) {
+    // Report on schedule, and also right at each corner of the path (report-on-change), so the track
+    // follows the path even when the robot covers many meters between periodic reports.
+    if (this.robot.takeCorner() || now - this.lastTelemetryAt >= this.robot.config.telemetryIntervalMs) {
       this.sendTelemetry(now);
     }
   }
