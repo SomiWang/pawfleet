@@ -38,6 +38,10 @@ export function App() {
   }, [robots, filter, query, serverNow, fleet.info]);
 
   const selectedRobot = selected ? fleet.live.get(selected) : undefined;
+  const openTab = (t: typeof tab) => {
+    setSelected(null);
+    setTab(t);
+  };
   const selectedEvents = useMemo(
     () => fleet.events.filter((e) => e.robotId === selected).slice(0, 20),
     [fleet.events, selected],
@@ -92,6 +96,18 @@ export function App() {
         </section>
 
         <aside className="side-panel">
+          {/* The tabs stay visible while a robot is open, so Missions is always one click away */}
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={!selectedRobot && tab === 'robots'} onClick={() => openTab('robots')}>
+              Robots <span className="badge">{visible.length}</span>
+            </button>
+            <button role="tab" aria-selected={!selectedRobot && tab === 'missions'} onClick={() => openTab('missions')}>
+              Missions <span className="badge">{missions.length}</span>
+            </button>
+            <button role="tab" aria-selected={!selectedRobot && tab === 'events'} onClick={() => openTab('events')}>
+              Events
+            </button>
+          </div>
           {selectedRobot ? (
             <RobotDetail
               robot={selectedRobot}
@@ -107,17 +123,6 @@ export function App() {
             />
           ) : (
             <>
-              <div className="tabs" role="tablist">
-                <button role="tab" aria-selected={tab === 'robots'} onClick={() => setTab('robots')}>
-                  Robots <span className="badge">{visible.length}</span>
-                </button>
-                <button role="tab" aria-selected={tab === 'missions'} onClick={() => setTab('missions')}>
-                  Missions <span className="badge">{missions.length}</span>
-                </button>
-                <button role="tab" aria-selected={tab === 'events'} onClick={() => setTab('events')}>
-                  Events
-                </button>
-              </div>
               {tab === 'robots' ? (
                 <>
                   <input

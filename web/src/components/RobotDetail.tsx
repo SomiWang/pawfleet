@@ -63,7 +63,7 @@ export function RobotDetail({
         <dt>Mission</dt>
         <dd>
           {robot.missionId
-            ? `${mission?.name ?? robot.missionId} · waypoint ${(robot.waypointIndex ?? 0) + 1}${mission ? `/${mission.waypoints.length}` : ''}${mission?.loop ? ' (loop)' : ''}`
+            ? `${mission?.name ?? (robot.missionId.startsWith("auto-") ? robot.missionId : "Deleted route")} · waypoint ${(robot.waypointIndex ?? 0) + 1}${mission ? `/${mission.waypoints.length}` : ''}${mission?.loop ? ' (loop)' : ''}`
             : 'None'}
         </dd>
         <dt>Dock</dt>
