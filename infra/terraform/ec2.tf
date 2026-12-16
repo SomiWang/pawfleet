@@ -103,6 +103,12 @@ resource "aws_instance" "app" {
 
   # The parameters must exist before the instance boots and reads them
   depends_on = [aws_ssm_parameter.dotenv, aws_ssm_parameter.cert]
+
+  lifecycle {
+    # The AMI comes from the "latest Amazon Linux 2023" SSM parameter, which moves every few weeks.
+    # Without this, a routine apply would replace the instance (and its data) just because a newer image exists.
+    ignore_changes = [ami]
+  }
 }
 
 resource "aws_eip_association" "web" {
