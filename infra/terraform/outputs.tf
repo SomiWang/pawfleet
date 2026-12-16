@@ -8,7 +8,7 @@ output "basic_auth_user" {
 }
 
 output "basic_auth_password" {
-  value     = random_password.basic_auth.result
+  value     = local.basic_auth_password
   sensitive = true
 }
 

@@ -22,8 +22,9 @@ resource "random_password" "basic_auth" {
 }
 
 locals {
-  site_address = "${replace(aws_eip.web.public_ip, ".", "-")}.sslip.io"
-  dotenv = join("\n", [
+  basic_auth_password = var.basic_auth_password != "" ? var.basic_auth_password : random_password.basic_auth.result
+  site_address        = "${replace(aws_eip.web.public_ip, ".", "-")}.sslip.io"
+  dotenv              = join("\n", [
     "POSTGRES_USER=pawfleet",
     "POSTGRES_PASSWORD=${random_password.postgres.result}",
     "POSTGRES_DB=pawfleet",
@@ -34,7 +35,7 @@ locals {
     "ROBOT_COUNT=${var.robot_count}",
     "SITE_ADDRESS=${local.site_address}",
     "BASIC_AUTH_USER=${var.basic_auth_user}",
-    "BASIC_AUTH_PASSWORD=${random_password.basic_auth.result}",
+    "BASIC_AUTH_PASSWORD=${local.basic_auth_password}",
     "",
   ])
   cert_files = local.use_iot ? merge(

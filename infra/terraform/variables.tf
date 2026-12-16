@@ -60,3 +60,10 @@ variable "basic_auth_user" {
   type        = string
   default     = "demo"
 }
+
+variable "basic_auth_password" {
+  description = "Optional fixed password for the site's basic auth; leave empty to use a generated one. Set it in terraform.tfvars, never in git."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
