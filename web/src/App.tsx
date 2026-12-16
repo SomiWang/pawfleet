@@ -8,12 +8,14 @@ import { FleetActions } from './components/FleetActions.tsx';
 import { MissionPanel, type Draft } from './components/MissionPanel.tsx';
 import { DemoControls } from './components/DemoControls.tsx';
 import { Architecture } from './components/Architecture.tsx';
+import { AiGateway } from './components/AiGateway.tsx';
 import { useMissions } from './useMissions.ts';
 import { useFleet, useNow } from './useFleet.ts';
 import { displayState, type DisplayState } from './stateStyle.ts';
 
-type View = 'fleet' | 'architecture';
-const viewFromHash = (): View => (location.hash === '#architecture' ? 'architecture' : 'fleet');
+type View = 'fleet' | 'architecture' | 'ai-gateway';
+const viewFromHash = (): View =>
+  location.hash === '#architecture' ? 'architecture' : location.hash === '#ai-gateway' ? 'ai-gateway' : 'fleet';
 
 /** Top-level page, kept in the URL hash so #architecture can be linked directly */
 function useView(): View {
@@ -101,6 +103,9 @@ export function App() {
           <a href="#architecture" aria-current={view === 'architecture' ? 'page' : undefined}>
             Architecture
           </a>
+          <a href="#ai-gateway" aria-current={view === 'ai-gateway' ? 'page' : undefined}>
+            AI Gateway
+          </a>
         </nav>
         <div className="topbar-right">
           <FleetActions upsertCommands={fleet.upsertCommands} />
@@ -110,10 +115,8 @@ export function App() {
         </div>
       </header>
 
-      {view === 'architecture' ? (
-        <main className="arch-page">
-          <Architecture />
-        </main>
+      {view === 'architecture' || view === 'ai-gateway' ? (
+        <main className="arch-page">{view === 'architecture' ? <Architecture /> : <AiGateway />}</main>
       ) : (
       <>
       <StatsBar robots={robots} serverNow={serverNow} filter={filter} onFilter={setFilter} />

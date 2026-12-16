@@ -318,6 +318,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .arch-sources th { color: var(--muted); font-weight: 600; border-top: none; }
 .arch-sources a { color: var(--accent); }
 .lang-tag { display: inline-block; background: #eef2fb; color: #3a63c9; border-radius: 999px; padding: 1px 8px; font-size: 12px; white-space: nowrap; }
+.gw-intro p { max-width: 980px; }
 .arch-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 .arch-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
 .arch-card h3 { margin: 0 0 6px; font-size: 14px; }

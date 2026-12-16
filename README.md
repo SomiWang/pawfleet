@@ -28,6 +28,8 @@ The web app has an **Architecture** page (top bar, or `/#architecture`) with thi
 
 ![Architecture page](docs/images/architecture.png)
 
+A second page, **AI Gateway** (`/#ai-gateway`), is a de-identified case study of another AWS system: a governed gateway that puts developers' AI coding assistants behind per-person keys, budgets, PII and secret guardrails and an audit trail, reaching Amazon Bedrock in-region over an SSM tunnel with no open ports ([screenshot](docs/images/ai-gateway.png)).
+
 ```
  ┌──────────────┐  MQTT (QoS0 telemetry / QoS1 events,      ┌──────────────┐
  │ Robot dogs×N │       commands, acks)                      │  MQTT broker │
